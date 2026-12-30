@@ -1,0 +1,38 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "The settings that go with every question, in the shape Gemini expects." }
+
+CREATE OR REPLACE FUNCTION ${self()}() RETURNS JSON AS ((
+  SELECT JSON_OBJECT(
+    'generation_config', JSON_OBJECT(
+      'max_output_tokens', max_output_tokens,
+      'thinking_config', JSON_OBJECT('thinking_level', thinking_level),
+      'response_mime_type', 'application/json',
+      'response_schema', JSON '''{
+        "type": "OBJECT",
+        "properties": {
+          "lines": {
+            "type": "ARRAY",
+            "description": "every turn of the call, in order, until the recording ends",
+            "items": {
+              "type": "OBJECT",
+              "properties": {
+                "time": {"type": "STRING", "description": "when the turn starts, as MM:SS from the start of the recording"},
+                "speaker": {"type": "STRING", "description": "Speaker 1, Speaker 2 and so on"},
+                "text": {"type": "STRING", "description": "every word of the turn, as spoken"}
+              },
+              "property_ordering": ["time", "speaker", "text"],
+              "required": ["time", "speaker", "text"]
+            }
+          },
+          "summary": {"type": "STRING"},
+          "language": {"type": "STRING"}
+        },
+        "property_ordering": ["lines", "summary", "language"],
+        "required": ["lines", "summary", "language"]
+      }'''),
+    'safety_settings', JSON_ARRAY(
+      JSON_OBJECT('category', 'HARM_CATEGORY_HATE_SPEECH', 'threshold', safety_threshold),
+      JSON_OBJECT('category', 'HARM_CATEGORY_DANGEROUS_CONTENT', 'threshold', safety_threshold),
+      JSON_OBJECT('category', 'HARM_CATEGORY_HARASSMENT', 'threshold', safety_threshold),
+      JSON_OBJECT('category', 'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'threshold', safety_threshold)))
+  FROM ${ref("settings")}
+))

@@ -1,0 +1,19 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "Every piece that was ever missing from a saved transcript." }
+
+CREATE TABLE IF NOT EXISTS ${self()} (
+  part_key STRING,
+  recording_key STRING,
+  file_name STRING,
+  part INT64,
+  parts INT64,
+  missing_from STRING OPTIONS (description = 'Position in the recording, such as 00:08:48'),
+  missing_to STRING,
+  outcome STRING OPTIONS (description = 'Why it failed: the same names as in attempts'),
+  detail STRING,
+  attempts INT64,
+  found_at TIMESTAMP,
+  fixed_at TIMESTAMP OPTIONS (description = 'When a later try filled it in. Empty means it is still missing'),
+  text_kept BOOL OPTIONS (description = 'True if the transcript has text for this part, marked [CHECK ...]')
+);
+
+ALTER TABLE ${self()} ADD COLUMN IF NOT EXISTS text_kept BOOL

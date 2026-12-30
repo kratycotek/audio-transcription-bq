@@ -1,0 +1,22 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "Brings the table `rejected` up to date." }
+
+CREATE OR REPLACE PROCEDURE ${self()}()
+BEGIN
+  MERGE ${ref("rejected")} t
+  USING ${ref("current_rejects")} s
+  ON t.what = s.what AND t.reject_key = s.reject_key
+  WHEN MATCHED THEN UPDATE SET
+    outcome = s.outcome, detail = s.detail, attempts = s.attempts, gemini_usd = s.gemini_usd, run_id = s.run_id,
+    rejected_at = IF(t.fixed_at IS NULL, t.rejected_at, CURRENT_TIMESTAMP()), fixed_at = NULL
+  WHEN NOT MATCHED THEN
+    INSERT (what, reject_key, recording_key, file_name, part, parts, outcome, detail, attempts, gemini_usd, run_id, rejected_at)
+    VALUES (s.what, s.reject_key, s.recording_key, s.file_name, s.part, s.parts, s.outcome, s.detail, s.attempts, s.gemini_usd,
+            s.run_id, CURRENT_TIMESTAMP());
+
+  -- After retry_rejected a part is waiting: not rejected any more, but not fixed either.
+  UPDATE ${ref("rejected")} SET fixed_at = CURRENT_TIMESTAMP()
+  WHERE fixed_at IS NULL
+    AND CONCAT(what, reject_key) NOT IN (SELECT CONCAT(what, reject_key) FROM ${ref("current_rejects")})
+    AND reject_key NOT IN (SELECT part_key FROM ${ref("part_status")} WHERE state = 'waiting')
+    AND NOT (what = 'file' AND reject_key IN (SELECT recording_key FROM ${ref("recordings")} WHERE seconds IS NULL));
+END

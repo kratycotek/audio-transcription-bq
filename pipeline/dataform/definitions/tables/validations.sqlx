@@ -1,0 +1,18 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "Every validation of a saved transcript, by our checks or by a person. Optional: only what was asked for is here." }
+
+CREATE TABLE IF NOT EXISTS ${self()} (
+  file_name STRING,
+  recording_key STRING,
+  run_id STRING OPTIONS (description = 'The last run that sent this recording to Gemini'),
+  transcript_saved_at TIMESTAMP OPTIONS (description = 'finished_at in results. If that is newer, this validation is about an older transcript'),
+  method STRING OPTIONS (description = 'checks (CALL validate) or person (CALL save_decision)'),
+  verdict STRING OPTIONS (description = 'checks: passed, partly_checked (no problem found, but see not_checked) or needs_review. person: approved or rejected'),
+  problems STRING OPTIONS (description = 'What the checks found'),
+  not_checked STRING OPTIONS (description = 'What the checks could not look at, and why'),
+  note STRING OPTIONS (description = 'What the person wrote'),
+  words_per_speech_minute FLOAT64,
+  repeated_share FLOAT64,
+  longest_gap_seconds FLOAT64 OPTIONS (description = 'Most speech without text within 75 seconds'),
+  validated_by STRING,
+  validated_at TIMESTAMP
+)

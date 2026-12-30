@@ -1,0 +1,17 @@
+# Recordings, transcripts and other data: never commit
+data/
+*.mp3
+*.mp4
+*.wav
+
+# Secrets
+.env
+*credentials*.json
+
+# Installed or built
+.venv/
+node_modules/
+.tools/
+__pycache__/
+.pytest_cache/
+.ruff_cache/

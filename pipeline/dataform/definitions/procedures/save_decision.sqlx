@@ -1,0 +1,20 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "Records what a person decided about one transcript. `just approve` and `just reject` call this." }
+
+CREATE OR REPLACE PROCEDURE ${self()}(p_file_name STRING, p_verdict STRING, p_note STRING)
+BEGIN
+  IF p_verdict IS NULL OR p_verdict NOT IN ('approved', 'rejected') THEN
+    RAISE USING MESSAGE = 'The verdict must be approved or rejected';
+  END IF;
+
+  INSERT INTO ${ref("validations")} (file_name, recording_key, run_id, transcript_saved_at, method, verdict, note, validated_by, validated_at)
+  SELECT file_name, recording_key, run_id, finished_at, 'person', p_verdict, NULLIF(p_note, ''), SESSION_USER(), CURRENT_TIMESTAMP()
+  FROM ${ref("results")}
+  LEFT JOIN (
+    SELECT recording_key, ARRAY_AGG(run_id IGNORE NULLS ORDER BY started_at DESC LIMIT 1)[SAFE_OFFSET(0)] AS run_id
+    FROM ${ref("attempts")} GROUP BY recording_key
+  ) USING (recording_key)
+  WHERE file_name = p_file_name;
+  IF @@row_count = 0 THEN RAISE USING MESSAGE = 'No saved transcript is called ' || p_file_name; END IF;
+
+  CALL ${ref("save_rejected")}();
+END

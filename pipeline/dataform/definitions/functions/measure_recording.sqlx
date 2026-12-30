@@ -1,0 +1,61 @@
+config {
+  type: "operations", hasOutput: true, tags: ["deploy"],
+  description: "Reads one recording: its length, and how much of it is speech. Python, run by BigQuery."
+}
+
+-- Returns JSON: {seconds, speech: [share of speech in each 25 seconds]}, or {error}.
+CREATE OR REPLACE FUNCTION ${self()}(link STRING, threshold FLOAT64) RETURNS STRING
+LANGUAGE python
+-- Without a connection the function has no network, and the download hangs until someone cancels it.
+WITH CONNECTION `${dataform.projectConfig.defaultDatabase}.us.${dataform.projectConfig.vars.connection}`
+OPTIONS (
+  entry_point = 'measure_recording',
+  runtime_version = 'python-3.11',
+  -- pysilero-vad 3 always starts 4 threads, which makes it 5 times slower on a single CPU.
+  packages = ['av==18.1.1', 'numpy<2', 'pysilero-vad==2.1.1'],
+  container_memory = '2Gi',
+  container_cpu = 1,
+  container_request_concurrency = 4  -- the default of 80 could run out of memory
+) AS r'''
+import io
+import json
+import urllib.request
+
+import av
+import numpy as np
+from pysilero_vad import SileroVoiceActivityDetector
+
+RATE = 16000
+WINDOW, LISTEN = 25, 5  # listens to 5 of every 25 seconds: checking everything costs five times as much
+
+
+def read_sound(data):
+    """The whole recording as 16 kHz mono."""
+    resampler = av.AudioResampler(format="s16", layout="mono", rate=RATE)
+    pieces = []
+    with av.open(io.BytesIO(data)) as recording:
+        for frame in recording.decode(audio=0):
+            pieces += [part.to_ndarray().ravel() for part in resampler.resample(frame)]
+    pieces += [part.to_ndarray().ravel() for part in resampler.resample(None)]
+    return np.concatenate(pieces)
+
+
+def speech_share(detector, sound, threshold):
+    """The share of short steps in this sound that are speech."""
+    detector.reset()
+    size, data = detector.chunk_bytes(), sound.tobytes()
+    steps = [detector(data[i : i + size]) >= threshold for i in range(0, len(data) - size + 1, size)]
+    return round(sum(steps) / max(1, len(steps)), 3)
+
+
+def measure_recording(link, threshold):
+    data = urllib.request.urlopen(link, timeout=30).read()
+    try:
+        sound = read_sound(data)
+    except (av.FFmpegError, IndexError, ValueError) as error:  # a broken file must not stop the other files
+        return json.dumps({"error": f"{type(error).__name__}: {error}"[:300]})
+    detector = SileroVoiceActivityDetector()
+    starts = range(0, len(sound), WINDOW * RATE)
+    speech = [speech_share(detector, sound[at : at + LISTEN * RATE], threshold) for at in starts]
+    return json.dumps({"seconds": len(sound) / RATE, "speech": speech})
+'''

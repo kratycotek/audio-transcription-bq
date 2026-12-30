@@ -1,0 +1,44 @@
+config { type: "view", tags: ["deploy"], description: "Every setting. Change a value here, then run `just deploy`." }
+
+SELECT
+  -- Which files, and which model. Changing the model sends every recording again, and costs money again.
+  r'^[^/]+\.[mM][pP]4$' AS file_pattern,  -- MP4s at the top of the bucket, not in folders
+  'gemini_3_5_flash_lite' AS model,
+
+  -- Splitting. Changing these also sends recordings again, if their parts change.
+  10 AS max_minutes,  -- longest part sent to Gemini; -1 never splits
+  10 AS overlap_seconds,  -- how much each part repeats of the one before (10 was best of the ones we tried)
+
+  -- Limits
+  4 AS max_attempts,  -- paid tries for each part
+  50 AS max_files_per_run,
+  20 AS parts_per_query,
+
+  -- Gemini
+  16384 AS max_output_tokens,  -- 10 minutes of fast talking needs about 8,000; a stuck answer is charged up to this
+  'LOW' AS thinking_level,
+  'BLOCK_ONLY_HIGH' AS safety_threshold,
+
+  -- Checking an answer
+  0.5 AS speech_threshold,  -- how sure the detector must be that a sound is speech, from 0 to 1
+  0.15 AS max_repeated_share,  -- more repeated phrases than this is 'repeated_text'
+  -- Repeated text is accepted when two answers repeat the same phrases at a speed people can speak: a hold message.
+  0.4 AS min_same_repeats,  -- how much of it must match, 0 to 1 (hold messages: 0.60-0.99, stuck answers: up to 0.21)
+  250 AS max_words_per_minute,
+  110 AS min_words_per_speech_minute,  -- fewer than this is 'too_short'
+  20 AS max_missing_at_end,  -- more seconds of speech than this after the last line is 'stopped_early'
+  15 AS max_gap_seconds,  -- `validate` reports more speech than this without text, within 75 seconds
+  r"(?i)\b(I|we)('m| am| are)? (can(no|')t|can not|unable to|not able to|won't) (assist|help|transcribe|process|provide|fulfil|comply)"
+    AS refusal_pattern,
+  r'(?i)\[(redacted|removed|masked|withheld|personal (information|details)|pii|name|phone number|address|account number|card number|date of birth)[^\]]*\]'
+    AS redaction_pattern,
+
+  -- Prices in US dollars, for costs and run_costs
+  0.15 AS gemini_input_per_million_tokens,
+  1.25 AS gemini_output_per_million_tokens,
+  0.06 AS python_per_slot_hour,
+  6.25 AS query_per_tib,
+
+  -- Reading the call's date and contact from its file name
+  r'^(\d{4}-\d{2}-\d{2})-' AS call_date_pattern,
+  r'^\d{4}(?:-\d{2}){5}_(\d+)_' AS contact_id_pattern

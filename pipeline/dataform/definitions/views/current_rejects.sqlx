@@ -1,0 +1,26 @@
+config { type: "view", tags: ["deploy"], description: "What is rejected right now. save_rejected copies it to the table `rejected`, which also keeps what was fixed." }
+
+SELECT 'part' AS what, p.part_key AS reject_key, p.recording_key, p.file_name, p.part, p.parts, p.outcome, p.detail, p.attempts,
+  paid.gemini_usd, paid.run_id
+FROM ${ref("part_status")} p
+LEFT JOIN (
+  SELECT part_key, SUM(gemini_usd) AS gemini_usd, ARRAY_AGG(run_id ORDER BY attempt DESC LIMIT 1)[OFFSET(0)] AS run_id
+  FROM ${ref("attempts")} GROUP BY part_key
+) paid USING (part_key)
+WHERE p.state = 'rejected'
+
+UNION ALL
+SELECT 'file', recording_key, recording_key, file_name, NULL, NULL, 'not_readable', error, measure_tries, NULL, NULL
+FROM ${ref("recordings")}
+WHERE seconds IS NULL AND measure_tries >= (SELECT max_attempts FROM ${ref("settings")})
+
+UNION ALL
+-- Only the last decision counts, and only if it is about the transcript we have now.
+SELECT 'transcript', file_name, recording_key, file_name, NULL, NULL, 'rejected_by_person', note, NULL, NULL, run_id
+FROM (
+  SELECT v.* FROM ${ref("validations")} v
+  JOIN ${ref("results")} t ON t.file_name = v.file_name AND t.finished_at = v.transcript_saved_at
+  WHERE v.method = 'person'
+  QUALIFY ROW_NUMBER() OVER (PARTITION BY v.file_name ORDER BY v.validated_at DESC) = 1
+)
+WHERE verdict = 'rejected'

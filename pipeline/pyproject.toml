@@ -1,0 +1,29 @@
+[project]
+name = "audio-transcription-bq"
+version = "1.0.0"
+description = "Tests for the audio transcription pipeline. The pipeline itself is in dataform/"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = ["av==18.1.1", "basedpyright>=1.31", "numpy<2", "pysilero-vad==2.1.1", "pytest>=8", "ruff>=0.14"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "TID252"]
+
+[tool.basedpyright]
+include = ["tests"]
+typeCheckingMode = "strict"
+reportMissingTypeStubs = false
+reportAny = false
+reportUnknownLambdaType = false

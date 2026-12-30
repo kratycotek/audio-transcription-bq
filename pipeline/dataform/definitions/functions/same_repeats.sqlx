@@ -1,0 +1,17 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "How far two answers repeat the same phrases, from 0 to 1." }
+
+-- A hold message is really repeated, so every answer repeats the same phrases. A stuck answer repeats different ones each time.
+CREATE OR REPLACE FUNCTION ${self()}(one STRING, other STRING) RETURNS FLOAT64 AS ((
+  SELECT SAFE_DIVIDE(COUNTIF(answers = 2), COUNT(*)) FROM (
+    SELECT phrase, COUNT(*) AS answers FROM (
+      SELECT answer, phrase FROM (
+        SELECT answer, ARRAY_TO_STRING([words[OFFSET(i)], words[OFFSET(i + 1)], words[OFFSET(i + 2)],
+                                        words[OFFSET(i + 3)], words[OFFSET(i + 4)], words[OFFSET(i + 5)]], ' ') AS phrase
+        FROM (
+          SELECT 1 AS answer, ${ref("spoken_words")}(one) AS words
+          UNION ALL SELECT 2, ${ref("spoken_words")}(other)
+        ), UNNEST(GENERATE_ARRAY(0, ARRAY_LENGTH(words) - 6)) AS i
+      ) GROUP BY answer, phrase HAVING COUNT(*) > 1
+    ) GROUP BY phrase
+  )
+))

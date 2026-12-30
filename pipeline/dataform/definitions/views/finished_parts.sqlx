@@ -1,0 +1,21 @@
+config { type: "view", tags: ["deploy"], description: "The parts of every call that has nothing left to wait for. A rejected part is missing, or doubtful if we have some of its text." }
+
+SELECT * EXCEPT (transcript, summary, language, doubtful),
+  CASE
+    WHEN text_kept THEN FORMAT('[CHECK %s to %s: some speech may be missing from this part]\n%s',
+                               ${ref("clock")}(missing_from), ${ref("clock")}(missing_to), doubtful.transcript)
+    WHEN missing THEN FORMAT('[MISSING %s to %s: this part could not be transcribed]',
+                             ${ref("clock")}(missing_from), ${ref("clock")}(missing_to))
+    ELSE transcript END AS transcript,
+  IF(missing, doubtful.summary, summary) AS summary, IF(missing, doubtful.language, language) AS language
+FROM (
+  SELECT recording_key, file_name, part_key, part, parts, outcome, detail, attempts, transcript, summary, language, doubtful,
+    state = 'rejected' AS missing, state = 'rejected' AND doubtful.transcript IS NOT NULL AS text_kept,
+    -- The parts on both sides overlap this one, so less is missing than was sent.
+    IFNULL(LAG(end_second) OVER call, start_second) AS missing_from,
+    IF(LEAD(state) OVER call = 'done', LEAD(start_second) OVER call, end_second) AS missing_to,
+    LOGICAL_AND(state != 'waiting') OVER (PARTITION BY recording_key) AS finished
+  FROM ${ref("part_status")}
+  WINDOW call AS (PARTITION BY recording_key ORDER BY part)
+)
+WHERE finished

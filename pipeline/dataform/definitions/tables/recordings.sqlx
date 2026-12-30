@@ -1,0 +1,13 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "One row for each different recording." }
+
+CREATE TABLE IF NOT EXISTS ${self()} (
+  recording_key STRING OPTIONS (description = 'MD5 of the file, so the same recording under two names is paid for once'),
+  file_name STRING,
+  uri STRING,
+  seconds FLOAT64,
+  speech ARRAY<FLOAT64> OPTIONS (description = 'Share of speech in each 25 seconds'),
+  error STRING,
+  measure_tries INT64 OPTIONS (description = 'Counted before measuring, so a file that crashes it cannot cost forever'),
+  measure_slot_ms INT64 OPTIONS (description = 'What BigQuery charged for the Python function, shared between the files'),
+  measured_at TIMESTAMP
+)

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Validate transcripts</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <aside>
+    <h1>Validate transcripts</h1>
+    <p id="progress">Loading…</p>
+    <nav id="calls"></nav>
+  </aside>
+  <main>
+    <p id="message" role="alert" hidden></p>
+    <article id="call" hidden>
+      <header>
+        <h2 id="name"></h2>
+        <p id="hint"></p>
+        <div class="player">
+          <audio id="audio" controls preload="auto"></audio>
+          <label>Speed <select id="speed"><option>1</option><option>1.25</option><option>1.5</option><option>2</option></select></label>
+          <label><input type="checkbox" id="follow" checked> Follow the audio</label>
+        </div>
+        <p class="help">Click a line to hear it. Press ⚑ if it is wrong. Keys: <kbd>Space</kbd> play or pause, <kbd>←</kbd> <kbd>→</kbd> 5 seconds, <kbd>F</kbd> flag the current line.</p>
+      </header>
+      <ol id="lines"></ol>
+      <footer>
+        <details><summary>What to listen for</summary>
+          <ul>
+            <li>Are the words right, above all names, numbers and dates?</li>
+            <li>Is anything said that isn't written, or written but not said?</li>
+            <li>Does the transcript go on to the end of the call?</li>
+            <li>Is the speaker number right? Mistakes here are common. Mention them, but reject only if they make the call hard to follow.</li>
+          </ul>
+          <p id="summary"></p>
+        </details>
+        <label for="note">What is wrong? Needed to reject, optional to approve.</label>
+        <textarea id="note" rows="3"></textarea>
+        <div class="buttons">
+          <button id="approve">Approve</button>
+          <button id="reject">Reject</button>
+          <span id="saved" role="status"></span>
+        </div>
+      </footer>
+    </article>
+  </main>
+</body>
+</html>

@@ -1,0 +1,3 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "One row: which run is busy. Two runs at once could pay twice." }
+
+CREATE TABLE IF NOT EXISTS ${self()} AS SELECT CAST(NULL AS STRING) AS holder, CAST(NULL AS TIMESTAMP) AS until

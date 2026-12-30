@@ -1,0 +1,7 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "Joins overlapping transcripts in order." }
+
+CREATE OR REPLACE FUNCTION ${self()}(parts ARRAY<STRING>, overlap_seconds FLOAT64) RETURNS STRING
+LANGUAGE js AS r"""
+${join_parts.source}
+return parts.length ? joinParts(parts, overlap_seconds) : null;
+"""

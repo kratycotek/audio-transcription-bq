@@ -1,0 +1,6 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "The transcript in a Gemini answer, with each speaker on a new line, or '' if there isn't one." }
+
+CREATE OR REPLACE FUNCTION ${self()}(result STRING) AS (
+  IFNULL(TRIM(REGEXP_REPLACE(
+    JSON_VALUE(SAFE.PARSE_JSON(result), '$.transcript'), r'\s+(Speaker \d+:)', '\n\\1')), '')
+)

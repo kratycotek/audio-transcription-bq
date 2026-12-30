@@ -1,0 +1,46 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "Sorts one Gemini answer into an outcome, using the checks in our settings." }
+
+CREATE OR REPLACE FUNCTION ${self()}(
+  status STRING, result STRING, full_response JSON, speech_seconds FLOAT64, checks JSON
+) AS ((
+  SELECT AS STRUCT
+    outcome,
+    CASE outcome
+      WHEN 'repeated_text' THEN FORMAT('%.0f%% of phrases repeated', repeated * 100)
+      WHEN 'too_short' THEN FORMAT('%.0f words per minute of speech', pace)
+      WHEN 'missing_audio' THEN 'BigQuery could not find the recording'
+      ELSE TRIM(signal) END AS detail,
+    NULLIF(transcript, '') AS transcript,
+    JSON_VALUE(SAFE.PARSE_JSON(result), '$.summary') AS summary,
+    JSON_VALUE(SAFE.PARSE_JSON(result), '$.language') AS language
+  FROM (
+    SELECT *, CASE
+      WHEN status IS NULL AND full_response IS NULL THEN 'missing_audio'
+      WHEN REGEXP_CONTAINS(signal, r'SPII') THEN 'spii_block'
+      WHEN REGEXP_CONTAINS(signal, r'RECITATION') THEN 'recitation'
+      WHEN REGEXP_CONTAINS(signal, r'SAFETY|PROHIBITED_CONTENT|BLOCKLIST') THEN 'safety_block'
+      WHEN REGEXP_CONTAINS(signal, r'MAX_TOKENS') THEN 'truncated'
+      WHEN IFNULL(status, '') != '' THEN 'api_error'
+      -- A real call can contain "I can't help", so only a very short answer counts as a refusal.
+      WHEN LENGTH(answer) < 400 AND REGEXP_CONTAINS(answer, JSON_VALUE(checks, '$.refusal_pattern')) THEN 'refused'
+      WHEN transcript = '' THEN 'parse_error'
+      WHEN REGEXP_CONTAINS(transcript, JSON_VALUE(checks, '$.redaction_pattern')) THEN 'redacted'
+      WHEN repeated > FLOAT64(checks.max_repeated_share) THEN 'repeated_text'
+      WHEN speech_seconds >= 30 AND pace < FLOAT64(checks.min_words_per_speech_minute) THEN 'too_short'
+      ELSE 'success' END AS outcome
+    FROM (
+      SELECT *,
+        IF(transcript = '', IFNULL(result, ''), transcript) AS answer,
+        SAFE_DIVIDE(ARRAY_LENGTH(words) * 60, speech_seconds) AS pace,
+        ${ref("repeated_share")}(words) AS repeated
+      FROM (
+        SELECT *, ${ref("spoken_words")}(transcript) AS words
+        FROM (
+          SELECT
+            ${ref("answer_signal")}(status, full_response) AS signal,
+            ${ref("answer_transcript")}(result) AS transcript
+        )
+      )
+    )
+  )
+))

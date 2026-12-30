@@ -1,0 +1,14 @@
+config { type: "view", tags: ["deploy"], description: "What each recording cost." }
+
+SELECT r.file_name, r.recording_key, ROUND(r.seconds / 60, 1) AS minutes, g.requests, g.input_tokens, g.output_tokens,
+  IFNULL(g.usd, 0) AS gemini_usd, IFNULL(g.wasted, 0) AS gemini_wasted_usd, IFNULL(g.unknown, 0) AS requests_with_unknown_cost,
+  IFNULL(r.measure_slot_ms, 0) / 3600000 * s.python_per_slot_hour AS python_usd,
+  IFNULL(g.usd, 0) + IFNULL(r.measure_slot_ms, 0) / 3600000 * s.python_per_slot_hour AS total_usd
+FROM ${ref("recordings")} r
+CROSS JOIN ${ref("settings")} s
+LEFT JOIN (
+  SELECT recording_key, COUNT(*) AS requests, SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens,
+    SUM(gemini_usd) AS usd, SUM(IF(outcome = 'success', 0, gemini_usd)) AS wasted,
+    COUNTIF(outcome IN ('started', 'query_failed')) AS unknown
+  FROM ${ref("attempts")} GROUP BY recording_key
+) g USING (recording_key)

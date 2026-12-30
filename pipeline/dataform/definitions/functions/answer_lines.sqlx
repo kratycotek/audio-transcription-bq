@@ -1,0 +1,13 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "The turns of a Gemini answer, in order. NULL if it has none." }
+
+CREATE OR REPLACE FUNCTION ${self()}(result STRING) AS ((
+  SELECT ARRAY_AGG(STRUCT(
+      -- "02:15" or "1:02:15", in seconds from the start of the file
+      (SELECT CAST(SUM(SAFE_CAST(piece AS FLOAT64) * POW(60, pieces - 1 - n)) AS INT64)
+       FROM (SELECT SPLIT(JSON_VALUE(line, '$.time'), ':') AS time), UNNEST(time) AS piece WITH OFFSET n,
+         UNNEST([ARRAY_LENGTH(time)]) AS pieces) AS second,
+      REGEXP_EXTRACT(JSON_VALUE(line, '$.speaker'), r'\d+') AS speaker,
+      TRIM(REGEXP_REPLACE(JSON_VALUE(line, '$.text'), r'\s+', ' ')) AS text) ORDER BY i)
+  FROM UNNEST(JSON_QUERY_ARRAY(SAFE.PARSE_JSON(result), '$.lines')) AS line WITH OFFSET i
+  WHERE TRIM(JSON_VALUE(line, '$.text')) != ''
+))

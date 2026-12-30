@@ -1,0 +1,24 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "Every request to Gemini, written before it is sent." }
+
+CREATE TABLE IF NOT EXISTS ${self()} (
+  part_key STRING OPTIONS (description = 'The recording, the section of it, and the model'),
+  recording_key STRING,
+  attempt INT64,
+  prompt_name STRING,
+  outcome STRING OPTIONS (description = 'started, success, or what went wrong'),
+  detail STRING,
+  transcript STRING,
+  summary STRING,
+  language STRING,
+  input_tokens INT64,
+  output_tokens INT64,
+  gemini_usd FLOAT64,
+  full_response JSON,
+  forgiven BOOL OPTIONS (description = 'Set by retry_rejected: no longer counts towards max_attempts, still counts as cost'),
+  started_at TIMESTAMP,
+  finished_at TIMESTAMP,
+  run_id STRING OPTIONS (description = 'The run that sent it: see run_costs')
+);
+
+-- For a table made before this column existed.
+ALTER TABLE ${self()} ADD COLUMN IF NOT EXISTS run_id STRING

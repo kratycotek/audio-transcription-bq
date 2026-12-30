@@ -1,0 +1,43 @@
+config { type: "view", tags: ["deploy"], description: "What our checks say about each saved transcript as a whole. CALL validate saves the ones you ask for." }
+
+WITH calls AS (
+  SELECT t.file_name, t.recording_key, t.finished_at, t.complete, t.summary, t.transcript, r.seconds, r.speech,
+    ${ref("spoken_words")}(t.transcript) AS words,
+    (SELECT SUM(share * GREATEST(0, LEAST(i * 25 + 25, r.seconds) - i * 25)) / 60
+     FROM UNNEST(r.speech) AS share WITH OFFSET i) AS speech_minutes,
+    ARRAY(
+      SELECT AS STRUCT
+        CAST(REGEXP_EXTRACT(line, r'^\[(\d+)') AS INT64) * 3600 + CAST(REGEXP_EXTRACT(line, r'^\[\d+:(\d+)') AS INT64) * 60
+          + CAST(REGEXP_EXTRACT(line, r'^\[\d+:\d+:(\d+)') AS INT64) AS second,
+        ARRAY_LENGTH(SPLIT(line, ' ')) - 3 AS words  -- without "[00:02:15] Speaker 1:"
+      FROM UNNEST(SPLIT(t.timed_transcript, '\n')) AS line WITH OFFSET i
+      WHERE REGEXP_CONTAINS(line, r'^\[\d+:\d+:\d+\] ') ORDER BY i) AS lines
+  FROM ${ref("results")} t LEFT JOIN ${ref("recordings")} r USING (recording_key)
+), measured AS (
+  SELECT *, SAFE_DIVIDE(ARRAY_LENGTH(words), speech_minutes) AS words_per_speech_minute,
+    ${ref("repeated_share")}(words) AS repeated_share,
+    IF(ARRAY_LENGTH(lines) > 0, ${ref("longest_gap")}(lines, speech, seconds), NULL) AS longest_gap_seconds,
+    (SELECT MAX(before.second - after.second)
+     FROM UNNEST(lines) AS before WITH OFFSET i JOIN UNNEST(lines) AS after WITH OFFSET j ON j = i + 1) AS jumps_back,
+    (SELECT MAX(second) FROM UNNEST(lines)) AS last_second,
+    recording_key IN (SELECT recording_key FROM ${ref("part_status")} WHERE outcome = 'really_repeats') AS really_repeats
+  FROM calls
+)
+SELECT file_name, recording_key, finished_at AS transcript_saved_at,
+  ARRAY_TO_STRING([
+    IF(NOT complete, 'a part is missing', NULL),
+    IF(speech_minutes >= 0.5 AND words_per_speech_minute < s.min_words_per_speech_minute,
+       FORMAT('only %.0f words per minute of speech', words_per_speech_minute), NULL),
+    IF(ARRAY_LENGTH(words) * 60 > s.max_words_per_minute * seconds, 'more words than people can say in that time', NULL),
+    IF(repeated_share > s.max_repeated_share AND NOT really_repeats, FORMAT('%.0f%% repeated', repeated_share * 100), NULL),
+    IF(longest_gap_seconds > s.max_gap_seconds, FORMAT('%.0f seconds of speech without text', longest_gap_seconds), NULL),
+    IF(jumps_back > s.overlap_seconds, FORMAT('times jump back %d seconds', jumps_back), NULL),
+    IF(last_second > seconds, 'a line starts after the recording ends', NULL),
+    IF(REGEXP_CONTAINS(transcript, s.redaction_pattern), 'personal details were hidden', NULL),
+    IF(TRIM(IFNULL(summary, '')) = '', 'no summary', NULL)
+  ], '; ') AS problems,
+  CASE
+    WHEN seconds IS NULL THEN 'speed and gaps: the recording is no longer listed'
+    WHEN ARRAY_LENGTH(lines) = 0 THEN 'gaps and times: this transcript has no times' END AS not_checked,
+  words_per_speech_minute, repeated_share, longest_gap_seconds
+FROM measured CROSS JOIN ${ref("settings")} s

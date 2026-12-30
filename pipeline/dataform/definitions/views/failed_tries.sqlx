@@ -1,0 +1,27 @@
+config { type: "view", tags: ["deploy"], description: "Every failed try: what stopped it, which prompt was used, and what happened next." }
+
+SELECT r.file_name, a.attempt, a.outcome,
+  CASE
+    WHEN a.outcome IN ('spii_block', 'safety_block', 'recitation') THEN 'filter'  -- Google stopped it; a new prompt may not help
+    WHEN a.outcome IN ('refused', 'redacted') THEN 'refusal'  -- Gemini itself refused or hid something
+    WHEN a.outcome IN ('api_error', 'query_failed', 'started', 'missing_audio') THEN 'technical'
+    ELSE 'bad_answer' END AS kind,
+  JSON_VALUE(a.full_response, '$.candidates[0].finish_reason') AS finish_reason,
+  JSON_VALUE(a.full_response, '$.prompt_feedback.block_reason') AS block_reason,
+  -- The categories that blocked it, such as HARASSMENT. Google doesn't say which personal detail it found.
+  (SELECT STRING_AGG(DISTINCT REPLACE(JSON_VALUE(rating.category), 'HARM_CATEGORY_', ''), ', ')
+   FROM UNNEST(ARRAY_CONCAT(
+     IFNULL(JSON_QUERY_ARRAY(a.full_response, '$.candidates[0].safety_ratings'), []),
+     IFNULL(JSON_QUERY_ARRAY(a.full_response, '$.prompt_feedback.safety_ratings'), []))) AS rating
+   WHERE JSON_VALUE(rating.blocked) = 'true') AS blocked_categories,
+  COALESCE(JSON_VALUE(a.full_response, '$.candidates[0].finish_message'),
+           JSON_VALUE(a.full_response, '$.prompt_feedback.block_reason_message'), a.detail) AS message,
+  a.prompt_name, a.gemini_usd, a.next_prompt, IFNULL(a.next_outcome, p.state) AS what_happened_next, a.started_at
+FROM (
+  SELECT *, LEAD(prompt_name) OVER tries AS next_prompt, LEAD(outcome) OVER tries AS next_outcome
+  FROM ${ref("attempts")}
+  WINDOW tries AS (PARTITION BY part_key ORDER BY attempt)
+) a
+JOIN ${ref("recordings")} r USING (recording_key)
+LEFT JOIN ${ref("part_status")} p USING (part_key)
+WHERE a.outcome != 'success'

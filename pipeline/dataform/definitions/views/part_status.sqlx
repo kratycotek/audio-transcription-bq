@@ -1,0 +1,54 @@
+config { type: "view", tags: ["deploy"], description: "Every part of every recording: done, waiting or rejected. This decides what is sent." }
+
+WITH planned AS (
+  SELECT r.recording_key, r.file_name, r.uri, r.speech, part, parts, r.seconds * part / parts AS end_second,
+    GREATEST(0, r.seconds * (part - 1) / parts - s.overlap_seconds) AS start_second, s
+  FROM (
+    SELECT r.*, s, IF(s.max_minutes < 0, 1,
+      GREATEST(1, CAST(CEIL(ROUND(seconds) / 60 / s.max_minutes) AS INT64))) AS parts
+    FROM ${ref("recordings")} AS r CROSS JOIN ${ref("settings")} AS s
+    WHERE seconds > 0
+  ) AS r, UNNEST(GENERATE_ARRAY(1, parts)) AS part
+), keyed AS (
+  SELECT *, FORMAT('%s|%.3f-%.3f|%s', recording_key, start_second, end_second, s.model) AS part_key,
+    -- Speech was measured in windows of 25 seconds.
+    (end_second - start_second) * IFNULL((
+      SELECT AVG(share) FROM UNNEST(speech) AS share WITH OFFSET i
+      WHERE i * 25 >= start_second - 25 AND i * 25 < end_second), 0) AS speech_seconds
+  FROM planned
+), tried AS (
+  SELECT part_key, COUNTIF(forgiven IS NOT TRUE) AS tries, COUNT(*) AS attempts,
+    ARRAY_AGG(IF(forgiven IS TRUE, NULL, STRUCT(outcome, detail, prompt_name, transcript, summary, language))
+              IGNORE NULLS ORDER BY attempt DESC) AS answers,  -- the newest first
+    -- These may be missing speech, but what they say can be used. The longest one is kept in case nothing better comes.
+    ARRAY_AGG(IF(outcome IN ('too_short', 'stopped_early'), STRUCT(transcript, summary, language), NULL)
+              IGNORE NULLS ORDER BY LENGTH(transcript) DESC LIMIT 1)[SAFE_OFFSET(0)] AS doubtful
+  FROM ${ref("attempts")}
+  GROUP BY part_key
+), decided AS (
+  SELECT k.*, IFNULL(tries, 0) AS tries, IFNULL(attempts, 0) AS attempts, last, doubtful,
+    CASE
+      WHEN last IS NULL THEN 'standard'
+      WHEN last.outcome IN ('started', 'query_failed') OR follow_up = 'same' THEN last.prompt_name
+      ELSE follow_up END AS next_prompt,
+    last.outcome = 'repeated_text'
+      AND ARRAY_LENGTH(${ref("spoken_words")}(last.transcript)) * 60 <= s.max_words_per_minute * (end_second - start_second)
+      AND EXISTS (
+        SELECT 1 FROM UNNEST(answers) AS earlier WITH OFFSET i
+        WHERE i > 0 AND earlier.outcome = 'repeated_text'
+          AND ${ref("same_repeats")}(last.transcript, earlier.transcript) >= s.min_same_repeats) AS really_repeats
+  FROM keyed k LEFT JOIN (
+    SELECT t.*, answers[SAFE_OFFSET(0)] AS last,
+      then_ask[SAFE_OFFSET((SELECT COUNTIF(a.outcome = r.outcome) FROM UNNEST(answers) AS a) - 1)] AS follow_up
+    FROM tried t LEFT JOIN ${ref("retries")} r ON r.outcome = answers[SAFE_OFFSET(0)].outcome
+  ) USING (part_key)
+)
+SELECT recording_key, file_name, uri, part_key, part, parts, start_second, end_second, speech_seconds, tries, attempts,
+  IF(really_repeats, 'really_repeats', last.outcome) AS outcome, last.detail, last.transcript, last.summary, last.language, doubtful,
+  next_prompt AS prompt_name,
+  CASE
+    WHEN last.outcome = 'success' OR really_repeats THEN 'done'
+    WHEN tries >= s.max_attempts THEN 'rejected'
+    WHEN next_prompt IS NOT NULL THEN 'waiting'
+    ELSE 'rejected' END AS state
+FROM decided

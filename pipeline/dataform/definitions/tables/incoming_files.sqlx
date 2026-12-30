@@ -1,0 +1,5 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "A live list of the files in the source bucket." }
+
+CREATE OR REPLACE EXTERNAL TABLE ${self()}
+WITH CONNECTION `${dataform.projectConfig.defaultDatabase}.us.${dataform.projectConfig.vars.connection}`
+OPTIONS (object_metadata = 'SIMPLE', uris = ['${dataform.projectConfig.vars.source}/*'])

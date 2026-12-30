@@ -1,0 +1,10 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "Why Gemini stopped, any block reason, and BigQuery's own error, as one upper-case text." }
+
+CREATE OR REPLACE FUNCTION ${self()}(status STRING, full_response JSON) AS (
+  UPPER(CONCAT(
+    IFNULL(COALESCE(JSON_VALUE(full_response, '$.candidates[0].finish_reason'),
+                    JSON_VALUE(full_response, '$.candidates[0].finishReason')), ''), ' ',
+    IFNULL(COALESCE(JSON_VALUE(full_response, '$.prompt_feedback.block_reason'),
+                    JSON_VALUE(full_response, '$.promptFeedback.blockReason')), ''), ' ',
+    IFNULL(status, '')))
+)

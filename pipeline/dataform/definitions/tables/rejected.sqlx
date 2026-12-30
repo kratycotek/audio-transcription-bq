@@ -1,0 +1,17 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "Everything that was ever rejected, why, and when it was fixed. A row without fixed_at is still rejected." }
+
+CREATE TABLE IF NOT EXISTS ${self()} (
+  what STRING OPTIONS (description = 'part (no usable answer), file (not readable) or transcript (a person rejected it)'),
+  reject_key STRING OPTIONS (description = 'part_key for a part, recording_key for a file, file_name for a transcript'),
+  recording_key STRING,
+  file_name STRING,
+  part INT64,
+  parts INT64,
+  outcome STRING OPTIONS (description = 'Why: the same names as in attempts, or not_readable or rejected_by_person'),
+  detail STRING,
+  attempts INT64,
+  gemini_usd FLOAT64 OPTIONS (description = 'What the tries of a rejected part cost'),
+  run_id STRING OPTIONS (description = 'The last run that tried it. Empty for a file that was never sent'),
+  rejected_at TIMESTAMP,
+  fixed_at TIMESTAMP
+)

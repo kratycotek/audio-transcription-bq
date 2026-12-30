@@ -1,0 +1,10 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "Seconds of speech we heard after the last turn that Gemini wrote." }
+
+-- Gemini sometimes stops early and still reports success. The last turn is given 2 words a second, and 5 seconds more.
+CREATE OR REPLACE FUNCTION ${self()}(
+  lines ARRAY<STRUCT<second INT64, speaker STRING, text STRING>>, speech ARRAY<FLOAT64>, end_second FLOAT64
+) RETURNS FLOAT64 AS ((
+  SELECT IFNULL(SUM(share * GREATEST(0, LEAST(i * 25 + 25, end_second) - GREATEST(i * 25, last_word))), 0)
+  FROM UNNEST(speech) AS share WITH OFFSET i,
+    (SELECT MAX(second + ARRAY_LENGTH(SPLIT(text, ' ')) / 2 + 5) AS last_word FROM UNNEST(lines))
+))

@@ -1,0 +1,42 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "What each run cost, one row for each run. Written when a run starts and filled in when it ends." }
+
+CREATE TABLE IF NOT EXISTS ${self()} (
+  run_id STRING,
+  job_id STRING OPTIONS (description = 'The BigQuery job of the run'),
+  pattern STRING OPTIONS (description = 'Which files the run was asked for. Empty means all'),
+  state STRING OPTIONS (description = 'running, finished, failed, or stopped (cancelled: noticed by the next run)'),
+  error STRING,
+  started_at TIMESTAMP,
+  finished_at TIMESTAMP,
+
+  recordings INT64 OPTIONS (description = 'Recordings that were sent to Gemini, whole or in part'),
+  audio_minutes FLOAT64 OPTIONS (description = 'Audio sent, counting each part once however often it was tried'),
+  requests INT64,
+  failed_requests INT64 OPTIONS (description = 'Answers that failed a check. They are paid for too'),
+  unknown_requests INT64 OPTIONS (description = 'Requests without a saved answer, so their cost is not included'),
+
+  audio_tokens INT64,
+  prompt_tokens INT64,
+  answer_tokens INT64,
+  thinking_tokens INT64,
+
+  audio_usd FLOAT64 OPTIONS (description = 'Input: the audio'),
+  prompt_usd FLOAT64 OPTIONS (description = 'Input: our instructions'),
+  input_usd FLOAT64 OPTIONS (description = 'audio_usd + prompt_usd'),
+  answer_usd FLOAT64 OPTIONS (description = 'Output: the text Gemini returned'),
+  thinking_usd FLOAT64 OPTIONS (description = 'Output: thinking, which is charged like the answer'),
+  output_usd FLOAT64 OPTIONS (description = 'answer_usd + thinking_usd'),
+  gemini_usd FLOAT64 OPTIONS (description = 'input_usd + output_usd'),
+  failed_usd FLOAT64 OPTIONS (description = 'The share of gemini_usd that went to answers that failed a check'),
+  python_usd FLOAT64 OPTIONS (description = 'Measuring new recordings'),
+  query_usd FLOAT64 OPTIONS (description = 'BigQuery queries at list price. The first 1 TiB of each month is free'),
+  total_usd FLOAT64 OPTIONS (description = 'gemini_usd + python_usd + query_usd'),
+  usd_per_audio_minute FLOAT64,
+
+  python_slot_ms INT64,
+  query_bytes INT64,
+  input_price FLOAT64 OPTIONS (description = 'US dollars for a million input tokens when the run started'),
+  output_price FLOAT64,
+  python_price FLOAT64 OPTIONS (description = 'US dollars for a slot-hour'),
+  query_price FLOAT64 OPTIONS (description = 'US dollars for a TiB')
+)

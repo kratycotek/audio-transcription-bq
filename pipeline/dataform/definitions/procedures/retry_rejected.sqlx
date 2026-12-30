@@ -1,0 +1,10 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "Lets rejected parts be tried again. Finished parts are kept and not paid for again." }
+
+CREATE OR REPLACE PROCEDURE ${self()}(p_pattern STRING)
+BEGIN
+  UPDATE ${ref("attempts")} SET forgiven = TRUE
+  WHERE outcome != 'success' AND part_key IN (
+    SELECT part_key FROM ${ref("part_status")} WHERE state = 'rejected' AND REGEXP_CONTAINS(file_name, p_pattern));
+  UPDATE ${ref("recordings")} SET measure_tries = 0
+  WHERE seconds IS NULL AND REGEXP_CONTAINS(file_name, p_pattern);
+END

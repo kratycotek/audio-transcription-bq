@@ -1,0 +1,26 @@
+config { type: "view", tags: ["deploy"], description: "What every request to Gemini cost, split into audio, prompt, answer and thinking." }
+
+SELECT run_id, file_name, recording_key, part_key, start_second, end_second, attempt, prompt_name, outcome,
+  audio_tokens, input_tokens - audio_tokens AS prompt_tokens, output_tokens - thinking_tokens AS answer_tokens, thinking_tokens,
+  audio_tokens * input_price / 1000000 AS audio_usd,
+  (input_tokens - audio_tokens) * input_price / 1000000 AS prompt_usd,
+  (output_tokens - thinking_tokens) * output_price / 1000000 AS answer_usd,
+  thinking_tokens * output_price / 1000000 AS thinking_usd,
+  (input_tokens * input_price + output_tokens * output_price) / 1000000 AS total_usd,
+  started_at
+FROM (
+  SELECT a.*, r.file_name,
+    CAST(REGEXP_EXTRACT(a.part_key, r'\|([\d.]+)-') AS FLOAT64) AS start_second,
+    CAST(REGEXP_EXTRACT(a.part_key, r'-([\d.]+)\|') AS FLOAT64) AS end_second,
+    IFNULL((SELECT SUM(CAST(JSON_VALUE(item.token_count) AS INT64))
+            FROM UNNEST(JSON_QUERY_ARRAY(a.full_response, '$.usage_metadata.prompt_tokens_details')) AS item
+            WHERE JSON_VALUE(item.modality) = 'AUDIO'), 0) AS audio_tokens,
+    IFNULL(CAST(JSON_VALUE(a.full_response, '$.usage_metadata.thoughts_token_count') AS INT64), 0) AS thinking_tokens,
+    -- The prices of that run, so a new price doesn't change what old runs cost.
+    IFNULL(c.input_price, s.gemini_input_per_million_tokens) AS input_price,
+    IFNULL(c.output_price, s.gemini_output_per_million_tokens) AS output_price
+  FROM ${ref("attempts")} a
+  CROSS JOIN ${ref("settings")} s
+  LEFT JOIN ${ref("recordings")} r USING (recording_key)
+  LEFT JOIN ${ref("run_costs")} c ON c.run_id = a.run_id
+)

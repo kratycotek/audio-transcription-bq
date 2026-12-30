@@ -1,0 +1,6 @@
+{
+  "name": "audio-transcription-bq",
+  "private": true,
+  "scripts": { "dataform": "dataform" },
+  "devDependencies": { "@dataform/cli": "3.3.0", "node": "^24.15.0" }
+}

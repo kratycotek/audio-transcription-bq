@@ -1,0 +1,61 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "Finds new files and measures each different recording once." }
+
+CREATE OR REPLACE PROCEDURE ${self()}(p_pattern STRING)
+BEGIN
+  DECLARE settings DEFAULT (SELECT AS STRUCT * FROM ${ref("settings")});
+  DECLARE chosen ARRAY<STRING>;
+  DECLARE job STRING;
+  DECLARE slot_ms INT64;
+
+  INSERT INTO ${ref("recordings")} (recording_key, file_name, uri, measure_tries)
+  SELECT recording_key, MIN(file_name), ANY_VALUE(uri HAVING MIN file_name), 0
+  FROM (
+    SELECT IFNULL(md5_hash, CONCAT(uri, '#', generation)) AS recording_key, uri,
+      SUBSTR(uri, LENGTH('${dataform.projectConfig.vars.source}/') + 1) AS file_name
+    FROM ${ref("incoming_files")}
+  )
+  WHERE REGEXP_CONTAINS(file_name, settings.file_pattern) AND REGEXP_CONTAINS(file_name, p_pattern)
+    AND recording_key NOT IN (SELECT recording_key FROM ${ref("recordings")})
+  GROUP BY recording_key
+  QUALIFY ROW_NUMBER() OVER (ORDER BY MIN(file_name)) <= settings.max_files_per_run;
+
+  -- A recording that was moved or renamed is still the same recording: use its new address.
+  UPDATE ${ref("recordings")} r SET uri = f.uri
+  FROM (SELECT md5_hash AS recording_key, MIN(uri) AS uri FROM ${ref("incoming_files")} GROUP BY md5_hash) f
+  WHERE f.recording_key = r.recording_key AND r.uri NOT IN (SELECT uri FROM ${ref("incoming_files")});
+
+  files: LOOP
+    -- New files go together. If that fails, each file goes alone, so one bad file can't hold back the others.
+    SET chosen = (
+      SELECT IF(LOGICAL_OR(measure_tries = 0), ARRAY_AGG(IF(measure_tries = 0, recording_key, NULL) IGNORE NULLS),
+                ARRAY_AGG(recording_key IGNORE NULLS ORDER BY measure_tries, file_name LIMIT 1))
+      FROM ${ref("recordings")}
+      WHERE seconds IS NULL AND measure_tries < settings.max_attempts AND REGEXP_CONTAINS(file_name, p_pattern));
+    IF chosen IS NULL OR ARRAY_LENGTH(chosen) = 0 THEN LEAVE files; END IF;
+
+    UPDATE ${ref("recordings")} SET measure_tries = measure_tries + 1, error = 'Measuring did not finish'
+    WHERE recording_key IN UNNEST(chosen);
+
+    BEGIN
+      CREATE OR REPLACE TEMP TABLE measured AS
+      SELECT recording_key, PARSE_JSON(${ref("measure_recording")}(
+        JSON_VALUE(OBJ.GET_ACCESS_URL(OBJ.MAKE_REF(uri, 'us.${dataform.projectConfig.vars.connection}'), 'r'),
+                   '$.access_urls.read_url'), settings.speech_threshold), wide_number_mode => 'round') AS found
+      FROM ${ref("recordings")} WHERE recording_key IN UNNEST(chosen);
+      SET job = @@last_job_id;
+      SET slot_ms = (
+        SELECT SUM(cost.slot_ms) FROM `region-us`.INFORMATION_SCHEMA.JOBS_BY_USER, UNNEST(external_service_costs) AS cost
+        WHERE creation_time > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR) AND job_id = job);
+
+      UPDATE ${ref("recordings")} r
+      SET seconds = FLOAT64(m.found.seconds), error = STRING(m.found.error), measured_at = CURRENT_TIMESTAMP(),
+        speech = ARRAY(SELECT FLOAT64(share) FROM UNNEST(JSON_QUERY_ARRAY(m.found.speech)) AS share),
+        -- A file that can't be read now can't be read later either.
+        measure_tries = IF(m.found.error IS NULL, r.measure_tries, settings.max_attempts),
+        measure_slot_ms = CAST(slot_ms / ARRAY_LENGTH(chosen) AS INT64)
+      FROM measured m WHERE m.recording_key = r.recording_key;
+    EXCEPTION WHEN ERROR THEN
+      UPDATE ${ref("recordings")} SET error = LEFT(@@error.message, 500) WHERE recording_key IN UNNEST(chosen);
+    END;
+  END LOOP files;
+END

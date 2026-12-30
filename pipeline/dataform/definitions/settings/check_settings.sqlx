@@ -1,0 +1,26 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "Stops a deploy or a run if the settings have a mistake, before anything is paid for." }
+
+CREATE OR REPLACE PROCEDURE ${self()}()
+BEGIN
+  DECLARE wrong STRING;
+
+  SET wrong = (SELECT STRING_AGG(DISTINCT ask, ', ') FROM ${ref("retries")}, UNNEST(then_ask) AS ask
+               WHERE ask != 'same' AND ask NOT IN (SELECT name FROM ${ref("prompts")}));
+  IF wrong IS NOT NULL THEN RAISE USING MESSAGE = 'retries: no prompt is called ' || wrong; END IF;
+
+  SET wrong = (SELECT STRING_AGG(outcome, ', ') FROM ${ref("retries")} WHERE outcome NOT IN (
+    'refused', 'redacted', 'spii_block', 'safety_block', 'recitation', 'repeated_text', 'truncated', 'too_short',
+    'stopped_early', 'parse_error', 'api_error', 'missing_audio', 'section_ignored'));
+  IF wrong IS NOT NULL THEN RAISE USING MESSAGE = 'retries: no failure is called ' || wrong; END IF;
+
+  SET wrong = (SELECT STRING_AGG(name, ', ') FROM (
+    SELECT name FROM ${ref("prompts")} GROUP BY name HAVING COUNT(*) > 1
+    UNION ALL SELECT outcome FROM ${ref("retries")} GROUP BY outcome HAVING COUNT(*) > 1));
+  IF wrong IS NOT NULL THEN RAISE USING MESSAGE = 'prompts or retries: listed twice: ' || wrong; END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM ${ref("prompts")} WHERE name = 'standard') THEN
+    RAISE USING MESSAGE = 'prompts: there must be one called standard';
+  END IF;
+END;
+
+CALL ${self()}()

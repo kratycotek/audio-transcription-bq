@@ -1,0 +1,5 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "Seconds as 00:02:15" }
+
+CREATE OR REPLACE FUNCTION ${self()}(seconds FLOAT64) RETURNS STRING AS (
+  FORMAT_TIMESTAMP('%T', TIMESTAMP_SECONDS(CAST(FLOOR(seconds) AS INT64)), 'UTC')
+)

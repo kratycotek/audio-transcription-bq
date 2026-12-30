@@ -1,0 +1,39 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "The whole pipeline, for files whose name matches. Safe to call at any time." }
+
+CREATE OR REPLACE PROCEDURE ${self()}(p_pattern STRING)
+BEGIN
+  DECLARE me STRING DEFAULT GENERATE_UUID();
+  DECLARE problem STRING;
+  CALL ${ref("check_settings")}();
+
+  -- Only one run at a time. If a run is cancelled and leaves the lock, it opens again after 2 hours.
+  UPDATE ${ref("run_lock")} SET holder = me, until = TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 2 HOUR)
+  WHERE holder IS NULL OR until < CURRENT_TIMESTAMP();
+  IF @@row_count = 0 THEN
+    SELECT 'Another run is busy, so this one did nothing' AS message;
+    RETURN;
+  END IF;
+
+  BEGIN
+    -- We have the lock, so a run that still says 'running' was cancelled.
+    FOR old IN (SELECT run_id FROM ${ref("run_costs")} WHERE state = 'running') DO
+      CALL ${ref("save_costs")}(old.run_id, 'stopped', NULL);
+    END FOR;
+    INSERT INTO ${ref("run_costs")} (run_id, job_id, pattern, state, started_at, input_price, output_price, python_price, query_price)
+    SELECT me, @@script.job_id, p_pattern, 'running', CURRENT_TIMESTAMP(), gemini_input_per_million_tokens,
+      gemini_output_per_million_tokens, python_per_slot_hour, query_per_tib
+    FROM ${ref("settings")};
+
+    CALL ${ref("measure_new")}(p_pattern);
+    CALL ${ref("transcribe_waiting")}(p_pattern, me);
+    CALL ${ref("save_results")}();
+    CALL ${ref("save_rejected")}();
+  EXCEPTION WHEN ERROR THEN
+    SET problem = @@error.message;
+    UPDATE ${ref("run_lock")} SET holder = NULL WHERE holder = me;
+    CALL ${ref("save_costs")}(me, 'failed', problem);
+    RAISE USING MESSAGE = problem;
+  END;
+  UPDATE ${ref("run_lock")} SET holder = NULL WHERE holder = me;
+  CALL ${ref("save_costs")}(me, 'finished', NULL);
+END

@@ -1,0 +1,7 @@
+dataformCoreVersion: 3.3.0
+defaultProject: df-poc-app-dev
+defaultLocation: US
+defaultDataset: audio_transcription_bq
+vars:
+  connection: audio_connection
+  source: gs://df-poc-app-dev-audio-mp4-raw

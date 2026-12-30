@@ -1,0 +1,20 @@
+config { type: "view", tags: ["deploy"], description: "Which prompt to use after each kind of failure." }
+
+-- The first time a part fails this way, the first prompt in the list is used; the second time, the second one.
+-- At the end of the list, the part is rejected. A failure that isn't listed here is rejected at once.
+-- 'same' asks again with the prompt that was just used. max_attempts in settings is still the limit for each part.
+
+-- Gemini refused, or hid personal details
+SELECT 'refused' AS outcome, ['consent', 'only_writing_down', 'only_writing_down'] AS then_ask
+UNION ALL SELECT 'redacted', ['keep_details', 'consent', 'keep_details']
+UNION ALL SELECT 'spii_block', ['consent', 'only_writing_down']
+UNION ALL SELECT 'safety_block', ['consent', 'only_writing_down']
+UNION ALL SELECT 'recitation', ['only_writing_down', 'consent']
+
+-- The answer was not usable
+UNION ALL SELECT 'repeated_text', ['got_stuck', 'got_stuck', 'standard']
+UNION ALL SELECT 'truncated', ['got_stuck', 'got_stuck', 'standard']
+UNION ALL SELECT 'too_short', ['left_out_speech', 'left_out_speech', 'standard']
+UNION ALL SELECT 'stopped_early', ['left_out_speech', 'left_out_speech', 'standard']
+UNION ALL SELECT 'parse_error', ['same', 'same', 'same']
+UNION ALL SELECT 'api_error', ['same', 'same', 'same']

@@ -1,0 +1,8 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "The share of six-word phrases that repeat an earlier one. Normal speech stays under 0.01." }
+
+CREATE OR REPLACE FUNCTION ${self()}(words ARRAY<STRING>) AS ((
+  SELECT 1 - SAFE_DIVIDE(COUNT(DISTINCT phrase), COUNT(*)) FROM (
+    SELECT ARRAY_TO_STRING([words[OFFSET(i)], words[OFFSET(i + 1)], words[OFFSET(i + 2)],
+                            words[OFFSET(i + 3)], words[OFFSET(i + 4)], words[OFFSET(i + 5)]], ' ') AS phrase
+    FROM UNNEST(GENERATE_ARRAY(0, ARRAY_LENGTH(words) - 6)) AS i)
+))

@@ -1,0 +1,6 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "The spoken words, without speaker labels and notes such as [inaudible]." }
+
+CREATE OR REPLACE FUNCTION ${self()}(transcript STRING) AS (
+  REGEXP_EXTRACT_ALL(
+    LOWER(REGEXP_REPLACE(transcript, r'(?i)\bspeaker \d+\b\s*:?|\[[^\]]*\]', ' ')), r"[\p{L}\p{N}_']+")
+)

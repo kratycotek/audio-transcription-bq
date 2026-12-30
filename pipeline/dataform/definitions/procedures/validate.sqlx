@@ -1,0 +1,21 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "Checks saved transcripts and keeps the outcome. Pass a run_id, or part of a file name. Nothing is sent to Gemini." }
+
+CREATE OR REPLACE PROCEDURE ${self()}(p_target STRING)
+BEGIN
+  DECLARE checked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP();
+
+  INSERT INTO ${ref("validations")} (file_name, recording_key, run_id, transcript_saved_at, method, verdict, problems, not_checked,
+    words_per_speech_minute, repeated_share, longest_gap_seconds, validated_by, validated_at)
+  SELECT file_name, recording_key, run_id, transcript_saved_at, 'checks',
+    CASE WHEN problems != '' THEN 'needs_review' WHEN not_checked IS NOT NULL THEN 'partly_checked' ELSE 'passed' END,
+    NULLIF(problems, ''), not_checked, words_per_speech_minute, repeated_share, longest_gap_seconds, SESSION_USER(), checked_at
+  FROM ${ref("transcript_checks")}
+  LEFT JOIN (
+    SELECT recording_key, ARRAY_AGG(run_id IGNORE NULLS ORDER BY started_at DESC LIMIT 1)[SAFE_OFFSET(0)] AS run_id,
+      LOGICAL_OR(run_id = p_target) AS in_run
+    FROM ${ref("attempts")} GROUP BY recording_key
+  ) USING (recording_key)
+  WHERE in_run OR REGEXP_CONTAINS(file_name, p_target);
+
+  IF @@row_count = 0 THEN RAISE USING MESSAGE = 'No saved transcript matches ' || p_target; END IF;
+END

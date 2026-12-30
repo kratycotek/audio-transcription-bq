@@ -1,0 +1,41 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "Adds up what one run cost, whether it finished or not." }
+
+CREATE OR REPLACE PROCEDURE ${self()}(p_run_id STRING, p_state STRING, p_error STRING)
+BEGIN
+  DECLARE run DEFAULT (SELECT AS STRUCT job_id, started_at FROM ${ref("run_costs")} WHERE run_id = p_run_id);
+  -- Every query of the run, except these last few. You can only see your own jobs here.
+  DECLARE used DEFAULT (
+    SELECT AS STRUCT IFNULL(SUM(total_bytes_billed), 0) AS query_bytes,
+      IFNULL(SUM((SELECT SUM(slot_ms) FROM UNNEST(external_service_costs))), 0) AS python_slot_ms
+    FROM `region-us`.INFORMATION_SCHEMA.JOBS_BY_USER
+    WHERE parent_job_id = run.job_id AND creation_time >= run.started_at);
+
+  UPDATE ${ref("run_costs")} t SET
+    state = p_state, error = p_error, finished_at = IFNULL(finished_at, CURRENT_TIMESTAMP()),
+    recordings = g.recordings, audio_minutes = g.audio_minutes, requests = g.requests, failed_requests = g.failed_requests,
+    unknown_requests = g.unknown_requests,
+    audio_tokens = g.audio_tokens, prompt_tokens = g.prompt_tokens, answer_tokens = g.answer_tokens, thinking_tokens = g.thinking_tokens,
+    audio_usd = g.audio_usd, prompt_usd = g.prompt_usd, input_usd = g.audio_usd + g.prompt_usd,
+    answer_usd = g.answer_usd, thinking_usd = g.thinking_usd, output_usd = g.answer_usd + g.thinking_usd,
+    gemini_usd = g.gemini_usd, failed_usd = g.failed_usd,
+    python_slot_ms = used.python_slot_ms, query_bytes = used.query_bytes,
+    python_usd = used.python_slot_ms / 3600000 * python_price, query_usd = used.query_bytes / POW(1024, 4) * query_price
+  FROM (
+    SELECT COUNT(DISTINCT recording_key) AS recordings, COUNT(*) AS requests,
+      IFNULL((SELECT SUM(seconds) / 60 FROM (
+        SELECT DISTINCT part_key, end_second - start_second AS seconds FROM ${ref("request_costs")} WHERE run_id = p_run_id)), 0) AS audio_minutes,
+      COUNTIF(outcome NOT IN ('success', 'started', 'query_failed')) AS failed_requests,
+      COUNTIF(outcome IN ('started', 'query_failed')) AS unknown_requests,
+      IFNULL(SUM(audio_tokens), 0) AS audio_tokens, IFNULL(SUM(prompt_tokens), 0) AS prompt_tokens,
+      IFNULL(SUM(answer_tokens), 0) AS answer_tokens, IFNULL(SUM(thinking_tokens), 0) AS thinking_tokens,
+      IFNULL(SUM(audio_usd), 0) AS audio_usd, IFNULL(SUM(prompt_usd), 0) AS prompt_usd,
+      IFNULL(SUM(answer_usd), 0) AS answer_usd, IFNULL(SUM(thinking_usd), 0) AS thinking_usd,
+      IFNULL(SUM(total_usd), 0) AS gemini_usd, IFNULL(SUM(IF(outcome = 'success', 0, total_usd)), 0) AS failed_usd
+    FROM ${ref("request_costs")} WHERE run_id = p_run_id
+  ) g
+  WHERE t.run_id = p_run_id;
+
+  UPDATE ${ref("run_costs")} SET total_usd = gemini_usd + python_usd + query_usd,
+    usd_per_audio_minute = SAFE_DIVIDE(gemini_usd + python_usd + query_usd, audio_minutes)
+  WHERE run_id = p_run_id;
+END

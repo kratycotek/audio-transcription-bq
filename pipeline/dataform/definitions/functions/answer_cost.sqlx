@@ -1,0 +1,16 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "Tokens and cost of a Gemini answer. Thinking tokens are charged as output." }
+
+CREATE OR REPLACE FUNCTION ${self()}(full_response JSON, prices JSON) AS ((
+  SELECT AS STRUCT input_tokens, output_tokens,
+    (input_tokens * FLOAT64(prices.gemini_input_per_million_tokens)
+     + output_tokens * FLOAT64(prices.gemini_output_per_million_tokens)) / 1000000 AS usd
+  FROM (
+    SELECT
+      IFNULL(INT64(COALESCE(full_response.usage_metadata.prompt_token_count,
+                            full_response.usageMetadata.promptTokenCount)), 0) AS input_tokens,
+      IFNULL(INT64(COALESCE(full_response.usage_metadata.candidates_token_count,
+                            full_response.usageMetadata.candidatesTokenCount)), 0)
+      + IFNULL(INT64(COALESCE(full_response.usage_metadata.thoughts_token_count,
+                              full_response.usageMetadata.thoughtsTokenCount)), 0) AS output_tokens
+  )
+))

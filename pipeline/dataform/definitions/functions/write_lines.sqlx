@@ -1,0 +1,8 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "Turns as text, one on each line: [00:02:15] Speaker 1: hello" }
+
+CREATE OR REPLACE FUNCTION ${self()}(lines ARRAY<STRUCT<second INT64, speaker STRING, text STRING>>, with_times BOOL) RETURNS STRING AS ((
+  SELECT STRING_AGG(CONCAT(
+    IF(with_times AND second IS NOT NULL, FORMAT('[%s] ', ${ref("clock")}(second)), ''),
+    IFNULL(FORMAT('Speaker %s: ', speaker), ''), text), '\n' ORDER BY i)
+  FROM UNNEST(lines) WITH OFFSET i
+))

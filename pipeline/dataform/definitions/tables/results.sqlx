@@ -1,0 +1,10 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "The finished transcripts, one row for each file." }
+
+CREATE TABLE IF NOT EXISTS ${self()} (
+  file_name STRING, contact_id STRING, call_date DATE, transcript STRING, summary STRING, language STRING,
+  model_used STRING, parts INT64, recording_key STRING, finished_at TIMESTAMP, timed_transcript STRING, complete BOOL
+);
+
+-- For a table made before these columns existed. Only complete calls were saved then.
+ALTER TABLE ${self()} ADD COLUMN IF NOT EXISTS timed_transcript STRING, ADD COLUMN IF NOT EXISTS complete BOOL;
+UPDATE ${self()} SET complete = TRUE WHERE complete IS NULL

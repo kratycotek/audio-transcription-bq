@@ -1,0 +1,78 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "Sends every waiting part to Gemini, many in one query." }
+
+CREATE OR REPLACE PROCEDURE ${self()}(p_pattern STRING, p_run_id STRING)
+BEGIN
+  DECLARE settings DEFAULT (SELECT AS STRUCT * FROM ${ref("settings")});
+  DECLARE questions STRING;
+
+  parts: LOOP
+    CREATE OR REPLACE TEMP TABLE sending AS
+    SELECT part_key, recording_key, uri, start_second, end_second, speech_seconds, prompt_name, attempts + 1 AS attempt
+    FROM ${ref("part_status")}
+    WHERE state = 'waiting' AND REGEXP_CONTAINS(file_name, p_pattern)
+    QUALIFY ROW_NUMBER() OVER (ORDER BY file_name, part) <= settings.parts_per_query;
+    IF NOT EXISTS (SELECT 1 FROM sending) THEN LEAVE parts; END IF;
+
+    -- Written down first, so max_attempts limits the cost even if this stops halfway.
+    INSERT INTO ${ref("attempts")} (part_key, recording_key, attempt, prompt_name, outcome, detail, started_at, run_id)
+    SELECT part_key, recording_key, attempt, prompt_name, 'started',
+      'Stopped before the answer was saved, so its cost is unknown', CURRENT_TIMESTAMP(), p_run_id
+    FROM sending;
+
+    -- One question for each part. AI.GENERATE_TEXT needs its settings as fixed text, so they can't come from a column.
+    -- "contents" is the whole Gemini request. It lets us send a section of a file, which its own options don't.
+    SET questions = (
+      SELECT STRING_AGG(FORMAT("""
+        SELECT %T AS part_key, status, result, full_response
+        FROM AI.GENERATE_TEXT(MODEL ${"`"}${dataform.projectConfig.defaultDatabase}.audio_transcription.%s${"`"},
+          (SELECT 'unused' AS prompt), STRUCT(%T AS model_params))""",
+        part_key, REGEXP_EXTRACT(settings.model, r'^\w+$'),
+        TO_JSON_STRING(JSON_SET(${ref("gemini_options")}(), '$.contents', JSON_ARRAY(JSON_OBJECT('role', 'user', 'parts', JSON_ARRAY(
+          JSON_OBJECT(
+            'fileData', JSON_OBJECT('mimeType', 'video/mp4', 'fileUri', uri),
+            'videoMetadata', JSON_OBJECT('startOffset', FORMAT('%.3fs', start_second), 'endOffset', FORMAT('%.3fs', end_second))),
+          JSON_OBJECT('text', IF(p.name = 'standard', p.text, p.text || '\n\n' || standard.text)))))))
+      ), ' UNION ALL ')
+      FROM sending JOIN ${ref("prompts")} p ON p.name = prompt_name
+      JOIN ${ref("prompts")} standard ON standard.name = 'standard');
+
+    BEGIN
+      EXECUTE IMMEDIATE 'CREATE OR REPLACE TEMP TABLE answers AS ' || questions;
+    EXCEPTION WHEN ERROR THEN
+      UPDATE ${ref("attempts")} a SET outcome = 'query_failed', detail = LEFT(@@error.message, 500), finished_at = CURRENT_TIMESTAMP()
+      FROM sending s WHERE a.part_key = s.part_key AND a.attempt = s.attempt;
+      -- Probably too many Gemini queries in the project. The next run tries again.
+      RETURN;
+    END;
+
+    UPDATE ${ref("attempts")} a
+    -- Audio is 25 tokens a second. Far more means Google ignored the section and charged for the whole file: don't repeat that.
+    SET outcome = CASE
+        WHEN j.cost.input_tokens > 3000 + 2 * 25 * j.seconds THEN 'section_ignored'
+        WHEN j.stopped_early THEN 'stopped_early'
+        ELSE j.answer.outcome END,
+      detail = IF(j.stopped_early, FORMAT('%.0f seconds of speech after the last line', j.missing), j.answer.detail),
+      transcript = IFNULL(${ref("write_lines")}(j.lines, TRUE), j.answer.transcript),
+      summary = j.answer.summary, language = j.answer.language, input_tokens = j.cost.input_tokens, output_tokens = j.cost.output_tokens,
+      gemini_usd = j.cost.usd, full_response = j.full_response, finished_at = CURRENT_TIMESTAMP()
+    FROM (
+      SELECT *, answer.outcome = 'success' AND missing > settings.max_missing_at_end AS stopped_early
+      FROM (
+        SELECT s.part_key, s.attempt, w.full_response, w.lines, s.end_second - s.start_second AS seconds,
+          ${ref("missing_at_end")}(w.lines, r.speech, s.end_second) AS missing,
+          ${ref("judge_answer")}(w.status, w.plain, w.full_response, s.speech_seconds, TO_JSON(settings)) AS answer,
+          ${ref("answer_cost")}(w.full_response, TO_JSON(settings)) AS cost
+        FROM sending s
+        JOIN (
+          -- judge_answer reads one text, so write the lines as one.
+          SELECT *, IF(lines IS NULL, result, TO_JSON_STRING(STRUCT(
+            ${ref("write_lines")}(lines, FALSE) AS transcript, JSON_VALUE(SAFE.PARSE_JSON(result), '$.summary') AS summary,
+            JSON_VALUE(SAFE.PARSE_JSON(result), '$.language') AS language))) AS plain
+          FROM (SELECT *, ${ref("answer_lines")}(result) AS lines FROM answers)
+        ) w USING (part_key)
+        JOIN ${ref("recordings")} r USING (recording_key)
+      )
+    ) j
+    WHERE a.part_key = j.part_key AND a.attempt = j.attempt;
+  END LOOP parts;
+END

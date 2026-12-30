@@ -1,0 +1,65 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "Joins the parts of every finished call, and keeps track of what is missing." }
+
+CREATE OR REPLACE PROCEDURE ${self()}()
+BEGIN
+  DECLARE settings DEFAULT (SELECT AS STRUCT * FROM ${ref("settings")});
+
+  MERGE ${ref("results")} t
+  USING (
+    WITH calls AS (
+      SELECT recording_key, parts, NOT LOGICAL_OR(missing) AS complete,
+        ${ref("join_parts")}(ARRAY_AGG(transcript ORDER BY part), settings.overlap_seconds) AS joined,
+        RTRIM(CONCAT(
+          IFNULL(FORMAT('INCOMPLETE: problems in %d of %d parts (%s).\n', COUNTIF(missing), parts,
+            STRING_AGG(IF(missing, FORMAT('%s to %s %s: %s', ${ref("clock")}(missing_from), ${ref("clock")}(missing_to),
+                       IF(text_kept, 'may be missing speech', 'is missing'), outcome), NULL),
+                       ', ' ORDER BY part)), ''),
+          IFNULL(STRING_AGG(IF(parts > 1, FORMAT('Part %d: %s', part, summary), summary), '\n' ORDER BY part), ''))) AS summary,
+        ARRAY_AGG(language IGNORE NULLS ORDER BY part LIMIT 1)[SAFE_OFFSET(0)] AS language
+      FROM ${ref("finished_parts")}
+      GROUP BY recording_key, parts
+    ), files AS (
+      SELECT SUBSTR(uri, LENGTH('${dataform.projectConfig.vars.source}/') + 1) AS file_name,
+        IFNULL(md5_hash, CONCAT(uri, '#', generation)) AS recording_key
+      FROM ${ref("incoming_files")}
+    )
+    SELECT f.file_name, c.* EXCEPT (joined), REGEXP_REPLACE(joined, r'(?m)^\[[\d:]+\] ', '') AS transcript,
+      IF(REGEXP_CONTAINS(joined, r'(?m)^\[[\d:]+\] '), joined, NULL) AS timed_transcript,
+      IFNULL(m.contact_id, REGEXP_EXTRACT(f.file_name, settings.contact_id_pattern)) AS contact_id,
+      IFNULL(m.call_date, SAFE_CAST(REGEXP_EXTRACT(f.file_name, settings.call_date_pattern) AS DATE)) AS call_date
+    FROM calls c JOIN files f USING (recording_key)
+    LEFT JOIN (SELECT file_name, ANY_VALUE(contact_id) AS contact_id, ANY_VALUE(call_date) AS call_date
+               FROM ${ref("audio_transcription", "call_manifest")} GROUP BY file_name) m ON m.file_name = f.file_name
+  ) s
+  ON t.file_name = s.file_name
+  WHEN MATCHED AND (t.recording_key != s.recording_key
+      -- An incomplete transcript never replaces a complete one of the same recording.
+      OR (t.transcript != s.transcript AND (s.complete OR NOT t.complete))) THEN UPDATE SET
+    contact_id = s.contact_id, call_date = s.call_date, transcript = s.transcript, timed_transcript = s.timed_transcript,
+    complete = s.complete, summary = s.summary, language = s.language,
+    model_used = settings.model, parts = s.parts, recording_key = s.recording_key, finished_at = CURRENT_TIMESTAMP()
+  WHEN NOT MATCHED THEN
+    INSERT (file_name, contact_id, call_date, transcript, timed_transcript, complete, summary, language, model_used,
+            parts, recording_key, finished_at)
+    VALUES (s.file_name, s.contact_id, s.call_date, s.transcript, s.timed_transcript, s.complete, s.summary, s.language,
+            settings.model, s.parts, s.recording_key, CURRENT_TIMESTAMP());
+
+  MERGE ${ref("missing_parts")} t
+  USING (
+    SELECT * FROM ${ref("finished_parts")}
+    WHERE missing AND recording_key IN (SELECT recording_key FROM ${ref("results")} WHERE NOT complete)
+  ) s
+  ON t.part_key = s.part_key
+  WHEN MATCHED AND (t.attempts != s.attempts OR t.fixed_at IS NOT NULL) THEN UPDATE SET
+    outcome = s.outcome, detail = s.detail, attempts = s.attempts, text_kept = s.text_kept, fixed_at = NULL
+  WHEN NOT MATCHED THEN
+    INSERT (part_key, recording_key, file_name, part, parts, missing_from, missing_to, outcome, detail, attempts, text_kept,
+            found_at)
+    VALUES (s.part_key, s.recording_key, s.file_name, s.part, s.parts, ${ref("clock")}(s.missing_from),
+            ${ref("clock")}(s.missing_to), s.outcome, s.detail, s.attempts, s.text_kept, CURRENT_TIMESTAMP());
+
+  UPDATE ${ref("missing_parts")} SET fixed_at = CURRENT_TIMESTAMP()
+  WHERE fixed_at IS NULL AND (
+    part_key IN (SELECT part_key FROM ${ref("finished_parts")} WHERE NOT missing)
+    OR recording_key IN (SELECT recording_key FROM ${ref("results")} WHERE complete));
+END
