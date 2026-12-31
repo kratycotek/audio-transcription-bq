@@ -146,8 +146,22 @@ narrower: the gaps in saved transcripts, with their times.
 - Finished parts are never sent again.
 - If Gemini ignores the section and reads the whole file, the part is rejected as `section_ignored`, not repeated.
 
-## Before it can go live
+## Schedule
 
-- Nothing starts it automatically yet. Use a BigQuery scheduled query with
-  `CALL audio_transcription_bq.run_pipeline('')`, every 30 to 60 minutes. A run that finds nothing bills about 335 MB of
-  queries, so every 30 minutes uses about half of the free allowance, and every 5 minutes about three times all of it.
+The BigQuery scheduled query `Audio transcription B - hourly` runs `CALL audio_transcription_bq.run_pipeline('')` as a service
+account. **It is set to on-demand for now**: to go live, change Repeats to every hour.
+
+- A run that finds nothing bills about 335 MB of queries. Every hour uses about a quarter of the free allowance, every 30 minutes
+  about half, and every 5 minutes about three times all of it.
+- The scheduled query says `SUCCEEDED` even if a recording was rejected. Check `just rejected`.
+- The service account needs all of these. Without the two marked *, new recordings are rejected as `not_readable`:
+
+| Role | On |
+|---|---|
+| BigQuery Data Editor | datasets `audio_transcription_bq` and `audio_transcription` |
+| BigQuery Job User | the project |
+| BigQuery User * | the project (it lists its own jobs) |
+| BigQuery Connection User | connection `audio_connection` |
+| BigQuery ObjectRef Reader * | connection `audio_connection` (it opens the recordings) |
+
+After adding a missing role, use `just retry <file>` so that those recordings are tried again.
