@@ -15,7 +15,8 @@ Docker, no Cloud Workflows. [Dataform](https://cloud.google.com/dataform) keeps 
    returns a list of turns, each with a start time, a speaker and the words. The prompt is for English calls.
 5. **Checks.** Every answer is checked (refused, cut off, repeated, too short, stopped early). Some failures are tried again, up to 4 times
    for each part. The rest go into the table `rejected`.
-6. **Join.** `save_results` finds the words both parts heard, joins there, and gives each speaker one number for the whole call.
+6. **Join.** `save_results` finds the words both parts heard, joins there, and gives each speaker one number for the whole call,
+   using every word both parts heard.
    `results` has the text without times (`transcript`) and with them (`timed_transcript`).
 
 ## Commands

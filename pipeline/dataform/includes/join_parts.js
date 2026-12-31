@@ -36,11 +36,32 @@ function longestShared(left, right) {
   return best;
 }
 
-// Which speaker on the left each speaker on the right is, from the words both parts heard.
-function matchSpeakers(left, right, tail, head, shared) {
+// Every word both lists have in the same order, as [left word, right word]. Other words may come between them.
+function sharedWords(left, right) {
+  const same = (i, j) => left[i].plain && left[i].plain === right[j].plain;
+  // most[i][j]: how many words can still be paired from left[i] and right[j] on.
+  const most = Array.from({ length: left.length + 1 }, () => new Array(right.length + 1).fill(0));
+  for (let i = left.length - 1; i >= 0; i--) {
+    for (let j = right.length - 1; j >= 0; j--) {
+      most[i][j] = same(i, j) ? most[i + 1][j + 1] + 1 : Math.max(most[i + 1][j], most[i][j + 1]);
+    }
+  }
+  const pairs = [];
+  let [i, j] = [0, 0];
+  while (i < left.length && j < right.length) {
+    if (same(i, j)) pairs.push([left[i++], right[j++]]);
+    else if (most[i + 1][j] >= most[i][j + 1]) i++;
+    else j++;
+  }
+  return pairs;
+}
+
+// Which speaker on the left each speaker on the right is, from all the words both parts heard.
+// The longest shared phrase isn't enough: often only one person says it.
+function matchSpeakers(left, right, tail, head) {
   const votes = {};
-  for (let i = 0; i < shared.size; i++) {
-    const pair = [head[shared.right + i].speaker, tail[shared.left + i].speaker];
+  for (const [before, after] of sharedWords(tail, head)) {
+    const pair = [after.speaker, before.speaker];
     if (pair[0] !== null && pair[1] !== null) votes[pair] = (votes[pair] || 0) + 1;
   }
   const same = new Map();
@@ -75,7 +96,7 @@ function joinTwo(left, rightWithNote, overlap) {
   const head = overlapSeconds > 0 ? right.slice(0, limit) : [];
   let shared = longestShared(tail, head);
   if (shared.size < 3) shared = { left: tail.length, right: 0, size: 0 }; // too little to trust: keep everything
-  const same = matchSpeakers(left, right, tail, head, shared);
+  const same = matchSpeakers(left, right, tail, head);
   const half = Math.floor(shared.size / 2);
   const before = left.slice(0, left.length - tail.length + shared.left + half);
   const after = right.slice(shared.right + half)
@@ -100,5 +121,5 @@ function joinParts(parts, overlapSeconds) {
   return writeLines(parts.map(readWords).reduce((left, right) => joinTwo(left, right, overlapSeconds)));
 }
 
-const functions = [readWords, longestShared, matchSpeakers, joinTwo, writeLines, joinParts];
+const functions = [readWords, longestShared, sharedWords, matchSpeakers, joinTwo, writeLines, joinParts];
 module.exports = { joinParts, source: `const PUNCTUATION = ${PUNCTUATION};\n${functions.map(String).join("\n")}` };
