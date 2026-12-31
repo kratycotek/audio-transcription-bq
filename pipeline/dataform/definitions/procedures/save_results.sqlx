@@ -28,8 +28,11 @@ BEGIN
       IFNULL(m.contact_id, REGEXP_EXTRACT(f.file_name, settings.contact_id_pattern)) AS contact_id,
       IFNULL(m.call_date, SAFE_CAST(REGEXP_EXTRACT(f.file_name, settings.call_date_pattern) AS DATE)) AS call_date
     FROM calls c JOIN files f USING (recording_key)
-    LEFT JOIN (SELECT file_name, ANY_VALUE(contact_id) AS contact_id, ANY_VALUE(call_date) AS call_date
-               FROM ${ref("audio_transcription", "call_manifest")} GROUP BY file_name) m ON m.file_name = f.file_name
+    -- The manifest has names with or without .mp4.
+    LEFT JOIN (SELECT REGEXP_REPLACE(file_name, r'(?i)\.mp4$', '') AS call_name,
+                 ANY_VALUE(contact_id) AS contact_id, ANY_VALUE(call_date) AS call_date
+               FROM ${ref("audio_transcription", "call_manifest")} GROUP BY call_name) m
+      ON m.call_name = REGEXP_REPLACE(f.file_name, r'(?i)\.mp4$', '')
   ) s
   ON t.file_name = s.file_name
   WHEN MATCHED AND (t.recording_key != s.recording_key
@@ -38,6 +41,10 @@ BEGIN
     contact_id = s.contact_id, call_date = s.call_date, transcript = s.transcript, timed_transcript = s.timed_transcript,
     complete = s.complete, summary = s.summary, language = s.language,
     model_used = settings.model, parts = s.parts, recording_key = s.recording_key, finished_at = CURRENT_TIMESTAMP()
+  -- The manifest can be filled in or corrected later. finished_at stays, so decisions about the transcript still count.
+  WHEN MATCHED AND ((s.contact_id IS NOT NULL AND s.contact_id IS DISTINCT FROM t.contact_id)
+      OR (s.call_date IS NOT NULL AND s.call_date IS DISTINCT FROM t.call_date)) THEN UPDATE SET
+    contact_id = IFNULL(s.contact_id, t.contact_id), call_date = IFNULL(s.call_date, t.call_date)
   WHEN NOT MATCHED THEN
     INSERT (file_name, contact_id, call_date, transcript, timed_transcript, complete, summary, language, model_used,
             parts, recording_key, finished_at)
