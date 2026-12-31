@@ -13,17 +13,23 @@ from app.settings import Settings
 
 LINE = re.compile(r"\[(\d+):(\d+):(\d+)\] (?:Speaker (\d+): )?(.*)")
 
-# Only calls with times can be followed while listening. A decision about an older transcript doesn't count.
+# Only calls with times can be followed while listening. A decision about an older transcript doesn't count,
+# but its notes are shown, so nobody has to write them again.
 CALLS = """
 SELECT t.file_name, r.seconds, t.complete, t.summary, t.timed_transcript, t.finished_at AS saved_at,
-  c.problems, d.verdict, d.note, d.validated_by AS decided_by
+  c.problems, IF(d.is_current, d.verdict, NULL) AS verdict, IF(d.is_current, d.note, NULL) AS note,
+  IF(d.is_current, d.validated_by, NULL) AS decided_by,
+  IF(d.is_current, NULL, d.verdict) AS earlier_verdict, IF(d.is_current, NULL, d.note) AS earlier_note,
+  IF(d.is_current, NULL, d.validated_by) AS earlier_by
 FROM results t
 JOIN recordings r USING (recording_key)
 JOIN transcript_checks c ON c.file_name = t.file_name
 LEFT JOIN (
-  SELECT * FROM validations WHERE method = 'person'
-  QUALIFY ROW_NUMBER() OVER (PARTITION BY file_name ORDER BY validated_at DESC) = 1
-) d ON d.file_name = t.file_name AND d.transcript_saved_at = t.finished_at
+  SELECT v.*, v.transcript_saved_at = saved.finished_at AS is_current
+  FROM validations v JOIN results saved ON saved.file_name = v.file_name
+  WHERE v.method = 'person'
+  QUALIFY ROW_NUMBER() OVER (PARTITION BY v.file_name ORDER BY v.validated_at DESC) = 1
+) d ON d.file_name = t.file_name
 WHERE t.timed_transcript IS NOT NULL
 ORDER BY t.file_name
 """
@@ -45,6 +51,9 @@ class Call(BaseModel):
     verdict: str | None
     note: str | None
     decided_by: str | None
+    earlier_verdict: str | None = None  # the last decision, if it was about an older transcript
+    earlier_note: str | None = None
+    earlier_by: str | None = None
     lines: list[Line]
 
 

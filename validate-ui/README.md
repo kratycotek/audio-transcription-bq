@@ -14,7 +14,8 @@ The first time, it opens Google's sign-in. Use your work account. Then it opens 
 4. **Approve** or **Reject**. Rejecting needs a note.
 
 Decisions go into the table `validations`, with your account and the time. Rejected transcripts also go into `rejected`. You can
-change a decision later: the newest one counts. If a new run replaces a transcript, it needs a new decision.
+change a decision later: the newest one counts. If a transcript is replaced, it needs a new decision. The page then shows the
+earlier notes, and can copy them.
 
 Only transcripts with times are shown. Recordings are copied to a temporary folder and deleted when you stop the page with
 Ctrl+C. Nothing is sent to Gemini, and only your own computer can open the page.

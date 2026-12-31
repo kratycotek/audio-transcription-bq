@@ -33,7 +33,7 @@ function listCalls() {
   $("progress").textContent = calls.length ? `${done} of ${calls.length} done` : "No transcripts with times yet";
   $("calls").replaceChildren(...calls.map((call) => {
     const button = element("button", call.file_name);
-    button.append(element("small", `${clock(call.seconds)} · ${call.verdict ?? "not validated"}`, call.verdict ?? ""));
+    button.append(element("small", `${clock(call.seconds)} · ${call.verdict ?? (call.earlier_verdict ? "changed, check again" : "not validated")}`, call.verdict ?? ""));
     if (call.problems) button.append(element("small", `Checks found: ${call.problems}`, "problem"));
     button.setAttribute("aria-current", call === open);
     button.onclick = () => openCall(call);
@@ -84,6 +84,10 @@ function openCall(call) {
   $("lines").scrollTop = 0;
   $("note").value = localStorage.getItem(draft(call)) ?? call.note ?? "";
   $("saved").textContent = call.verdict ? `${call.verdict} by ${call.decided_by}. You can change it.` : "";
+  $("earlier").hidden = !call.earlier_verdict;
+  $("earlier-title").textContent = `The transcript has changed since ${call.earlier_by} ${call.earlier_verdict} it. Check which of these notes still apply:`;
+  $("earlier-note").textContent = call.earlier_note ?? "No notes";
+  $("use-earlier").hidden = !call.earlier_note;
   audio.src = `/api/recording?${new URLSearchParams({ file_name: call.file_name })}`;
   audio.playbackRate = audio.defaultPlaybackRate = Number($("speed").value);
   noteChanged();
@@ -113,7 +117,11 @@ async function decide(verdict) {
     });
     Object.assign(call, { verdict, note, decided_by: "you" });
     localStorage.removeItem(draft(call));
-    if (open === call) $("saved").textContent = `Saved: ${verdict}`;
+    call.earlier_verdict = null;
+    if (open === call) {
+      $("saved").textContent = `Saved: ${verdict}`;
+      $("earlier").hidden = true;
+    }
   } catch (error) {
     show(error.message);
     if (open === call) $("saved").textContent = "Not saved";
@@ -126,6 +134,11 @@ async function decide(verdict) {
 $("approve").onclick = () => decide("approved");
 $("reject").onclick = () => decide("rejected");
 $("note").oninput = noteChanged;
+$("use-earlier").onclick = () => {
+  $("note").value = [$("note").value.trim(), open.earlier_note].filter(Boolean).join("\n");
+  noteChanged();
+  $("note").focus();
+};
 $("speed").onchange = () => { audio.playbackRate = audio.defaultPlaybackRate = Number($("speed").value); };
 audio.ontimeupdate = followAudio;
 audio.onerror = () => show("The recording can't be played. Your account may not have access to the bucket.");
