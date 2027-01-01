@@ -1,0 +1,13 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "One way to write a language: en, en-US and english are all English. A code that isn't listed stays as it is." }
+
+CREATE OR REPLACE FUNCTION ${self()}(language STRING) RETURNS STRING AS (
+  IFNULL(
+    (SELECT name FROM UNNEST([
+      STRUCT('ar' AS code, 'Arabic' AS name), ('cs', 'Czech'), ('da', 'Danish'), ('de', 'German'), ('el', 'Greek'), ('en', 'English'),
+      ('es', 'Spanish'), ('fi', 'Finnish'), ('fr', 'French'), ('he', 'Hebrew'), ('hi', 'Hindi'), ('hu', 'Hungarian'),
+      ('id', 'Indonesian'), ('it', 'Italian'), ('ja', 'Japanese'), ('ko', 'Korean'), ('ne', 'Nepali'), ('nl', 'Dutch'),
+      ('no', 'Norwegian'), ('pl', 'Polish'), ('pt', 'Portuguese'), ('ro', 'Romanian'), ('ru', 'Russian'), ('sv', 'Swedish'),
+      ('th', 'Thai'), ('tr', 'Turkish'), ('uk', 'Ukrainian'), ('vi', 'Vietnamese'), ('zh', 'Chinese')])
+     WHERE code = REGEXP_EXTRACT(LOWER(TRIM(language)), r'^([a-z]{2})(?:[-_][a-z0-9]+)*$')),
+    IF(LENGTH(TRIM(language)) > 3, INITCAP(TRIM(language)), NULLIF(TRIM(language), '')))
+)

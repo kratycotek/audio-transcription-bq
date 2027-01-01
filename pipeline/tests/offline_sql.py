@@ -14,6 +14,7 @@ FUNCTIONS = [  # in the order they need each other
     "repeated_share",
     "same_repeats",
     "clock",
+    "language_name",
     "answer_lines",
     "write_lines",
     "missing_at_end",
