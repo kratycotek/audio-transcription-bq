@@ -68,3 +68,12 @@ test("nothing is matched across a missing part", () => {
   assert.equal(joinParts([gap, parts[2]], 10), `${gap}\n${parts[2]}`);
   assert.equal(joinParts([gap], 10), gap);
 });
+
+test("a hold message that plays again is not taken for the one before it", () => {
+  const hold = "We're sorry, all our agents are busy. Please stay on the line.";
+  const left = `[00:06:36] Speaker 2: ${hold}\n[00:06:56] Speaker 2: [music]`;
+  const right = `[00:07:21] Speaker 1: [music]\n[00:07:58] Speaker 2: ${hold}\n[00:08:19] Speaker 1: [music]`;
+  const joined = joinParts([left, right], 10);
+  assert.equal(joined.split("agents are busy").length - 1, 2);
+  assert.match(joined, /\[00:07:58\]/);
+});

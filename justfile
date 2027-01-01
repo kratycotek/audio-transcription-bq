@@ -74,13 +74,17 @@ failed-tries:
 retry pattern:
     {{ query }} 'CALL {{ dataset }}.retry_rejected("{{ pattern }}")'
 
+# Ask again for finished parts where speech was skipped. Free until the next run
+retry-gaps pattern:
+    {{ query }} 'CALL {{ dataset }}.retry_gaps("{{ pattern }}")'
+
 # Show what each recording cost
 costs:
-    {{ query }} 'SELECT file_name, minutes, requests, ROUND(gemini_usd, 5) AS gemini_usd, ROUND(python_usd, 5) AS python_usd, ROUND(total_usd, 5) AS total_usd FROM {{ dataset }}.costs ORDER BY file_name'
+    {{ query }} 'SELECT file_name, minutes, requests, audio_tokens, prompt_tokens, answer_tokens, thinking_tokens, ROUND(input_usd, 5) AS input, ROUND(answer_usd, 5) AS answer, ROUND(thinking_usd, 5) AS thinking, ROUND(failed_usd, 5) AS of_which_failed, ROUND(gemini_usd, 5) AS gemini, ROUND(python_usd, 5) AS python, ROUND(total_usd, 5) AS total FROM {{ dataset }}.costs ORDER BY file_name'
 
 # Show what each run cost, split into audio, prompt, answer, thinking, Python and queries
 run-costs:
-    {{ query }} 'SELECT run_id, state, started_at, recordings AS files, requests, failed_requests AS failed, ROUND(audio_minutes, 1) AS minutes, ROUND(audio_usd, 5) AS audio, ROUND(prompt_usd, 5) AS prompt, ROUND(answer_usd, 5) AS answer, ROUND(thinking_usd, 5) AS thinking, ROUND(failed_usd, 5) AS of_which_failed, ROUND(python_usd, 5) AS python, ROUND(query_usd, 5) AS queries, ROUND(total_usd, 5) AS total FROM {{ dataset }}.run_costs ORDER BY started_at DESC'
+    {{ query }} 'SELECT run_id, state, started_at, recordings AS files, requests, failed_requests AS failed, ROUND(audio_minutes, 1) AS minutes, input_tokens, answer_tokens, thinking_tokens, ROUND(audio_usd, 5) AS audio, ROUND(prompt_usd, 5) AS prompt, ROUND(answer_usd, 5) AS answer, ROUND(thinking_usd, 5) AS thinking, ROUND(failed_usd, 5) AS of_which_failed, ROUND(python_usd, 5) AS python, ROUND(query_usd, 5) AS queries, ROUND(total_usd, 5) AS total FROM {{ dataset }}.run_costs ORDER BY started_at DESC'
 
 # Show what every request of one run cost
 request-costs run_id:

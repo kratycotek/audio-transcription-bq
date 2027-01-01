@@ -1,9 +1,9 @@
-config { type: "operations", hasOutput: true, tags: ["deploy"], description: "The most seconds of speech without any text, within 75 seconds." }
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "The most seconds of speech without any text, within 75 seconds, in one section of a recording." }
 
 -- Speech was measured in windows of 25 seconds. Each turn is given 2 words a second, and 5 seconds more.
 -- Tried on 26 complete answers and on answers with a piece cut out: see the README.
 CREATE OR REPLACE FUNCTION ${self()}(
-  lines ARRAY<STRUCT<second INT64, words INT64>>, speech ARRAY<FLOAT64>, end_second FLOAT64
+  lines ARRAY<STRUCT<second INT64, words INT64>>, speech ARRAY<FLOAT64>, start_second FLOAT64, end_second FLOAT64
 ) RETURNS FLOAT64 AS ((
   SELECT MAX(gap) FROM (
     SELECT SUM(share * silent) OVER (ORDER BY i ROWS BETWEEN CURRENT ROW AND 2 FOLLOWING) AS gap
@@ -12,7 +12,8 @@ CREATE OR REPLACE FUNCTION ${self()}(
       SELECT i, ANY_VALUE(share) AS share,
         COUNT(DISTINCT t) - COUNT(DISTINCT IF(second <= t AND t < second + words / 2 + 5, t, NULL)) AS silent
       FROM UNNEST(speech) AS share WITH OFFSET i,
-        UNNEST(GENERATE_ARRAY(i * 25, CAST(FLOOR(LEAST(i * 25 + 25, end_second)) AS INT64) - 1)) AS t, UNNEST(lines)
+        UNNEST(GENERATE_ARRAY(CAST(CEIL(GREATEST(i * 25, start_second)) AS INT64),
+                              CAST(FLOOR(LEAST(i * 25 + 25, end_second)) AS INT64) - 1)) AS t, UNNEST(lines)
       GROUP BY i
     )
   )

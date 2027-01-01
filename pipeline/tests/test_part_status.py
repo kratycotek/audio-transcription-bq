@@ -39,6 +39,12 @@ CASES: dict[str, tuple[list[Answer], Status]] = {
     "details hidden": ([Answer("redacted")], Status("waiting", "keep_details", "redacted")),
     "cut off": ([Answer("truncated")], Status("waiting", "got_stuck", "truncated")),
     "stopped early": ([Answer("stopped_early")], Status("waiting", "left_out_speech", "stopped_early")),
+    "speech skipped": ([Answer("skipped_speech")], Status("waiting", "left_out_speech", "skipped_speech")),
+    "speech skipped 3 times": ([Answer("skipped_speech")] * 3, Status("rejected", None, "skipped_speech")),
+    "speech skipped, then not": (
+        [Answer("skipped_speech"), Answer("success", "left_out_speech")],
+        Status("done", None, "success"),
+    ),
     "another failure starts its own list": (
         [REFUSED, Answer("too_short", "consent")],
         Status("waiting", "left_out_speech", "too_short"),

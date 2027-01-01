@@ -10,7 +10,7 @@ BEGIN
 
   SET wrong = (SELECT STRING_AGG(outcome, ', ') FROM ${ref("retries")} WHERE outcome NOT IN (
     'refused', 'redacted', 'spii_block', 'safety_block', 'recitation', 'repeated_text', 'truncated', 'too_short',
-    'stopped_early', 'parse_error', 'api_error', 'missing_audio', 'section_ignored'));
+    'stopped_early', 'skipped_speech', 'parse_error', 'api_error', 'missing_audio', 'section_ignored'));
   IF wrong IS NOT NULL THEN RAISE USING MESSAGE = 'retries: no failure is called ' || wrong; END IF;
 
   SET wrong = (SELECT STRING_AGG(name, ', ') FROM (

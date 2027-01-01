@@ -43,12 +43,34 @@ def test_a_request_is_split_and_uses_the_prices_of_its_run() -> None:
         "recordings": recordings("a.mp4"),
         "attempts": attempt("a.mp4", "success", {"usage_metadata": usage}),
         "run_costs": "SELECT 'run 1' AS run_id, 1.0 AS input_price, 2.0 AS output_price",
+        "results": "SELECT 'a.mp4' AS file_name, 'a.mp4' AS recording_key",
     }
     tokens = "audio_tokens, prompt_tokens, answer_tokens, thinking_tokens"
     dollars = "audio_usd, prompt_usd, answer_usd, thinking_usd, total_usd"
     columns = ", ".join(f"CAST(ROUND({name}, 6) AS STRING)" for name in f"{tokens}, {dollars}".split(", "))
     assert run_offline(compiled_sql(), tables, columns, "request_costs") == [
         ["10000", "1000", "2500", "500", "0.01", "0.001", "0.005", "0.001", "0.017"]
+    ]
+
+
+def test_the_cost_of_a_recording_that_is_no_longer_listed_is_kept() -> None:
+    tables = {
+        "recordings": recordings("a.mp4") + " UNION ALL " + recordings("new.mp4"),
+        "attempts": " UNION ALL ".join(attempt(name, "success") for name in ("a.mp4", "removed", "unknown")),
+        "results": "SELECT 'podcast.mp4' AS file_name, 'removed' AS recording_key",
+    }
+    tables["recordings"] = f"SELECT *, 0 AS measure_slot_ms FROM ({tables['recordings']})"
+    tables["run_costs"] = "SELECT 'run 1' AS run_id, 1.0 AS input_price, 2.0 AS output_price"
+    sql = compiled_sql()
+    tables |= {name: sql[name] for name in ("settings", "request_costs")}  # a view that costs reads
+    columns = (
+        "file_name, CAST(input_tokens AS STRING), CAST(output_tokens AS STRING), CAST(ROUND(total_usd, 6) AS STRING)"
+    )
+    assert sorted(run_offline(sql, tables, columns, "costs"), key=str) == [
+        ["a.mp4", "11000", "3000", "0.017"],
+        ["new.mp4", None, None, "0"],
+        ["no longer listed", "11000", "3000", "0.017"],
+        ["podcast.mp4", "11000", "3000", "0.017"],
     ]
 
 

@@ -16,5 +16,7 @@ UNION ALL SELECT 'repeated_text', ['got_stuck', 'got_stuck', 'standard']
 UNION ALL SELECT 'truncated', ['got_stuck', 'got_stuck', 'standard']
 UNION ALL SELECT 'too_short', ['left_out_speech', 'left_out_speech', 'standard']
 UNION ALL SELECT 'stopped_early', ['left_out_speech', 'left_out_speech', 'standard']
+-- Two more tries, not three: if speech is still missing then, the best answer is kept and marked.
+UNION ALL SELECT 'skipped_speech', ['left_out_speech', 'left_out_speech']
 UNION ALL SELECT 'parse_error', ['same', 'same', 'same']
 UNION ALL SELECT 'api_error', ['same', 'same', 'same']

@@ -15,6 +15,7 @@ BEGIN
     recordings = g.recordings, audio_minutes = g.audio_minutes, requests = g.requests, failed_requests = g.failed_requests,
     unknown_requests = g.unknown_requests,
     audio_tokens = g.audio_tokens, prompt_tokens = g.prompt_tokens, answer_tokens = g.answer_tokens, thinking_tokens = g.thinking_tokens,
+    input_tokens = g.audio_tokens + g.prompt_tokens, output_tokens = g.answer_tokens + g.thinking_tokens,
     audio_usd = g.audio_usd, prompt_usd = g.prompt_usd, input_usd = g.audio_usd + g.prompt_usd,
     answer_usd = g.answer_usd, thinking_usd = g.thinking_usd, output_usd = g.answer_usd + g.thinking_usd,
     gemini_usd = g.gemini_usd, failed_usd = g.failed_usd,

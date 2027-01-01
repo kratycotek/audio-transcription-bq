@@ -1,14 +1,23 @@
-config { type: "view", tags: ["deploy"], description: "What each recording cost." }
+config { type: "view", tags: ["deploy"], description: "What each recording cost, split like run_costs. Recordings that are no longer listed stay, so the Gemini total is the same." }
 
-SELECT r.file_name, r.recording_key, ROUND(r.seconds / 60, 1) AS minutes, g.requests, g.input_tokens, g.output_tokens,
-  IFNULL(g.usd, 0) AS gemini_usd, IFNULL(g.wasted, 0) AS gemini_wasted_usd, IFNULL(g.unknown, 0) AS requests_with_unknown_cost,
+SELECT IFNULL(r.file_name, g.file_name) AS file_name, recording_key, ROUND(r.seconds / 60, 1) AS minutes,
+  g.requests, g.failed_requests, g.requests_with_unknown_cost,
+  g.audio_tokens, g.prompt_tokens, g.audio_tokens + g.prompt_tokens AS input_tokens,
+  g.answer_tokens, g.thinking_tokens, g.answer_tokens + g.thinking_tokens AS output_tokens,
+  g.audio_usd, g.prompt_usd, g.audio_usd + g.prompt_usd AS input_usd,
+  g.answer_usd, g.thinking_usd, g.answer_usd + g.thinking_usd AS output_usd,
+  IFNULL(g.gemini_usd, 0) AS gemini_usd, IFNULL(g.failed_usd, 0) AS failed_usd,
   IFNULL(r.measure_slot_ms, 0) / 3600000 * s.python_per_slot_hour AS python_usd,
-  IFNULL(g.usd, 0) + IFNULL(r.measure_slot_ms, 0) / 3600000 * s.python_per_slot_hour AS total_usd
+  IFNULL(g.gemini_usd, 0) + IFNULL(r.measure_slot_ms, 0) / 3600000 * s.python_per_slot_hour AS total_usd
 FROM ${ref("recordings")} r
-CROSS JOIN ${ref("settings")} s
-LEFT JOIN (
-  SELECT recording_key, COUNT(*) AS requests, SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens,
-    SUM(gemini_usd) AS usd, SUM(IF(outcome = 'success', 0, gemini_usd)) AS wasted,
-    COUNTIF(outcome IN ('started', 'query_failed')) AS unknown
-  FROM ${ref("attempts")} GROUP BY recording_key
+FULL JOIN (
+  SELECT recording_key, MIN(file_name) AS file_name, COUNT(*) AS requests,
+    COUNTIF(outcome NOT IN ('success', 'started', 'query_failed')) AS failed_requests,
+    COUNTIF(outcome IN ('started', 'query_failed')) AS requests_with_unknown_cost,
+    SUM(audio_tokens) AS audio_tokens, SUM(prompt_tokens) AS prompt_tokens,
+    SUM(answer_tokens) AS answer_tokens, SUM(thinking_tokens) AS thinking_tokens,
+    SUM(audio_usd) AS audio_usd, SUM(prompt_usd) AS prompt_usd, SUM(answer_usd) AS answer_usd, SUM(thinking_usd) AS thinking_usd,
+    SUM(total_usd) AS gemini_usd, SUM(IF(outcome = 'success', 0, total_usd)) AS failed_usd
+  FROM ${ref("request_costs")} GROUP BY recording_key
 ) g USING (recording_key)
+CROSS JOIN ${ref("settings")} s

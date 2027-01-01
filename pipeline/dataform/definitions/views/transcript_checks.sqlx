@@ -16,7 +16,7 @@ WITH calls AS (
 ), measured AS (
   SELECT *, SAFE_DIVIDE(ARRAY_LENGTH(words), speech_minutes) AS words_per_speech_minute,
     ${ref("repeated_share")}(words) AS repeated_share,
-    IF(ARRAY_LENGTH(lines) > 0, ${ref("longest_gap")}(lines, speech, seconds), NULL) AS longest_gap_seconds,
+    IF(ARRAY_LENGTH(lines) > 0, ${ref("longest_gap")}(lines, speech, 0, seconds), NULL) AS longest_gap_seconds,
     (SELECT MAX(before.second - after.second)
      FROM UNNEST(lines) AS before WITH OFFSET i JOIN UNNEST(lines) AS after WITH OFFSET j ON j = i + 1) AS jumps_back,
     (SELECT MAX(second) FROM UNNEST(lines)) AS last_second,

@@ -39,4 +39,12 @@ CREATE TABLE IF NOT EXISTS ${self()} (
   output_price FLOAT64,
   python_price FLOAT64 OPTIONS (description = 'US dollars for a slot-hour'),
   query_price FLOAT64 OPTIONS (description = 'US dollars for a TiB')
-)
+);
+
+-- For a table made before these columns existed.
+ALTER TABLE ${self()}
+  ADD COLUMN IF NOT EXISTS input_tokens INT64 OPTIONS (description = 'audio_tokens + prompt_tokens'),
+  ADD COLUMN IF NOT EXISTS output_tokens INT64 OPTIONS (description = 'answer_tokens + thinking_tokens');
+
+UPDATE ${self()} SET input_tokens = audio_tokens + prompt_tokens, output_tokens = answer_tokens + thinking_tokens
+WHERE input_tokens IS NULL AND audio_tokens IS NOT NULL

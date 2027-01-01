@@ -85,6 +85,24 @@ function matchSpeakers(left, right, tail, head) {
   return same;
 }
 
+// "[00:02:15]" in seconds, or null.
+function toSeconds(time) {
+  return time && time.slice(1, -1).split(":").reduce((sum, piece) => sum * 60 + Number(piece), 0);
+}
+
+// Leaves out the lines that were over before the right part began. Without this, a hold message that plays again and
+// again is taken for the one before it, and one of them is lost. Gemini's times can be a few seconds off.
+function onlyOverlap(tail, right) {
+  const starts = right.map((word) => toSeconds(word.time)).filter((second) => second !== null);
+  if (!starts.length) return tail;
+  let from = 0;
+  tail.forEach((word, i) => {
+    const second = toSeconds(word.time);
+    if (i > 0 && word.startsLine && second !== null && second + 5 <= starts[0]) from = i;
+  });
+  return tail.slice(from);
+}
+
 function joinTwo(left, rightWithNote, overlap) {
   const note = rightWithNote.filter((word) => word.check);
   const right = rightWithNote.filter((word) => !word.check);
@@ -92,11 +110,13 @@ function joinTwo(left, rightWithNote, overlap) {
   const besideGap = [left[left.length - 1], right[0]].some((word) => word && word.missing);
   const overlapSeconds = besideGap ? 0 : overlap;
   const limit = Math.ceil(overlapSeconds * 5) + 10; // people say at most about 5 words a second
-  const tail = overlapSeconds > 0 ? left.slice(-limit) : [];
+  const nearEnd = overlapSeconds > 0 ? left.slice(-limit) : [];
+  const tail = onlyOverlap(nearEnd, right);
   const head = overlapSeconds > 0 ? right.slice(0, limit) : [];
   let shared = longestShared(tail, head);
   if (shared.size < 3) shared = { left: tail.length, right: 0, size: 0 }; // too little to trust: keep everything
-  const same = matchSpeakers(left, right, tail, head);
+  // Voices are matched on more words than the overlap, because those few often come from one person.
+  const same = matchSpeakers(left, right, nearEnd, head);
   const half = Math.floor(shared.size / 2);
   const before = left.slice(0, left.length - tail.length + shared.left + half);
   const after = right.slice(shared.right + half)
@@ -121,5 +141,5 @@ function joinParts(parts, overlapSeconds) {
   return writeLines(parts.map(readWords).reduce((left, right) => joinTwo(left, right, overlapSeconds)));
 }
 
-const functions = [readWords, longestShared, sharedWords, matchSpeakers, joinTwo, writeLines, joinParts];
+const functions = [readWords, longestShared, sharedWords, matchSpeakers, toSeconds, onlyOverlap, joinTwo, writeLines, joinParts];
 module.exports = { joinParts, source: `const PUNCTUATION = ${PUNCTUATION};\n${functions.map(String).join("\n")}` };

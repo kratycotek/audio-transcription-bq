@@ -27,7 +27,7 @@ SELECT
   250 AS max_words_per_minute,
   110 AS min_words_per_speech_minute,  -- fewer than this is 'too_short'
   20 AS max_missing_at_end,  -- more seconds of speech than this after the last line is 'stopped_early'
-  15 AS max_gap_seconds,  -- `validate` reports more speech than this without text, within 75 seconds
+  15 AS max_gap_seconds,  -- more speech than this without text, within 75 seconds, is 'skipped_speech'; `validate` uses it too
   r"(?i)\b(I|we)('m| am| are)? (can(no|')t|can not|unable to|not able to|won't) (assist|help|transcribe|process|provide|fulfil|comply)"
     AS refusal_pattern,
   r'(?i)\[(redacted|removed|masked|withheld|personal (information|details)|pii|name|phone number|address|account number|card number|date of birth)[^\]]*\]'

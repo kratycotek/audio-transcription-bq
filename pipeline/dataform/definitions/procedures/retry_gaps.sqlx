@@ -1,0 +1,37 @@
+config { type: "operations", hasOutput: true, tags: ["deploy"], description: "Lets finished parts be asked again if speech was skipped in them. Sends nothing itself: the next run does." }
+
+-- For answers saved before runs checked this. If the new answers fail too, the saved transcript stays as it is.
+CREATE OR REPLACE PROCEDURE ${self()}(p_pattern STRING)
+BEGIN
+  DECLARE max_gap FLOAT64 DEFAULT (SELECT max_gap_seconds FROM ${ref("settings")});
+
+  CREATE OR REPLACE TEMP TABLE skipped AS
+  SELECT part_key, attempt, file_name, part, gap
+  FROM (
+    SELECT p.part_key, a.attempt, p.file_name, p.part,
+      ${ref("longest_gap")}(
+        ARRAY(SELECT AS STRUCT second, ARRAY_LENGTH(SPLIT(text, ' ')) AS words FROM UNNEST(a.lines)),
+        r.speech, p.start_second, p.end_second) AS gap
+    FROM ${ref("part_status")} p
+    JOIN ${ref("recordings")} r USING (recording_key)
+    JOIN (
+      SELECT part_key, attempt,
+        ${ref("answer_lines")}(JSON_VALUE(full_response, '$.candidates[0].content.parts[0].text')) AS lines
+      FROM ${ref("attempts")}
+      WHERE outcome = 'success'
+      QUALIFY ROW_NUMBER() OVER (PARTITION BY part_key ORDER BY attempt DESC) = 1
+    ) a ON a.part_key = p.part_key
+    WHERE p.state = 'done' AND p.outcome = 'success' AND REGEXP_CONTAINS(p.file_name, p_pattern)
+  )
+  WHERE gap > max_gap;
+
+  UPDATE ${ref("attempts")} a
+  SET outcome = 'skipped_speech', detail = FORMAT('%.0f seconds of speech without text', s.gap)
+  FROM skipped s WHERE a.part_key = s.part_key AND a.attempt = s.attempt;
+
+  -- Tries before that one don't count towards max_attempts any more, or too few would be left.
+  UPDATE ${ref("attempts")} a SET forgiven = TRUE
+  FROM skipped s WHERE a.part_key = s.part_key AND a.attempt < s.attempt;
+
+  SELECT file_name, part, ROUND(gap) AS seconds_without_text FROM skipped ORDER BY file_name, part;
+END

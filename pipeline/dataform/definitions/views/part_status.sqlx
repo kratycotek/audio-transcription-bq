@@ -21,7 +21,7 @@ WITH planned AS (
     ARRAY_AGG(IF(forgiven IS TRUE, NULL, STRUCT(outcome, detail, prompt_name, transcript, summary, language))
               IGNORE NULLS ORDER BY attempt DESC) AS answers,  -- the newest first
     -- These may be missing speech, but what they say can be used. The longest one is kept in case nothing better comes.
-    ARRAY_AGG(IF(outcome IN ('too_short', 'stopped_early'), STRUCT(transcript, summary, language), NULL)
+    ARRAY_AGG(IF(outcome IN ('too_short', 'stopped_early', 'skipped_speech'), STRUCT(transcript, summary, language), NULL)
               IGNORE NULLS ORDER BY LENGTH(transcript) DESC LIMIT 1)[SAFE_OFFSET(0)] AS doubtful
   FROM ${ref("attempts")}
   GROUP BY part_key

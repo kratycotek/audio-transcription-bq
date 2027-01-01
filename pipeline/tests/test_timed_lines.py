@@ -53,3 +53,17 @@ def test_speech_after_the_last_line_is_counted() -> None:
     )
     # The last word was at 2:00 + 5 seconds for 10 words + 5 to be safe = 130. Speech ends at 250.
     assert sorted(ask_tool(compiled_sql(), select)) == [["0"], ["120"]]
+
+
+def test_speech_without_text_is_found_only_inside_the_part() -> None:
+    """People talk all the time. The part is from 100 to 300 seconds, and 10 words are given 10 seconds."""
+    every_10 = [f"({second}, 10)" for second in range(100, 300, 10)]
+    skipped = every_10[:8] + every_10[12:]  # nothing from 180 to 220
+    select = " UNION ALL ".join(
+        f"""SELECT TO_JSON_STRING([CAST(longest_gap(
+            ARRAY<STRUCT<second INT64, words INT64>>[{", ".join(lines)}], {[1.0] * 12}, {start}, 300.0) AS STRING)])
+            AS answer"""
+        for lines, start in ((every_10, 100.0), (skipped, 100.0), (every_10, 0.0))
+    )
+    # Started at 0, the silent first 75 seconds would count as well.
+    assert sorted(ask_tool(compiled_sql(), select)) == [["0"], ["40"], ["75"]]

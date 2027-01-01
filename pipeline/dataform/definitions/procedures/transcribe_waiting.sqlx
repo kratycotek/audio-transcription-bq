@@ -50,16 +50,24 @@ BEGIN
     SET outcome = CASE
         WHEN j.cost.input_tokens > 3000 + 2 * 25 * j.seconds THEN 'section_ignored'
         WHEN j.stopped_early THEN 'stopped_early'
+        WHEN j.skipped_speech THEN 'skipped_speech'
         ELSE j.answer.outcome END,
-      detail = IF(j.stopped_early, FORMAT('%.0f seconds of speech after the last line', j.missing), j.answer.detail),
+      detail = CASE
+        WHEN j.stopped_early THEN FORMAT('%.0f seconds of speech after the last line', j.missing)
+        WHEN j.skipped_speech THEN FORMAT('%.0f seconds of speech without text', j.gap)
+        ELSE j.answer.detail END,
       transcript = IFNULL(${ref("write_lines")}(j.lines, TRUE), j.answer.transcript),
       summary = j.answer.summary, language = j.answer.language, input_tokens = j.cost.input_tokens, output_tokens = j.cost.output_tokens,
       gemini_usd = j.cost.usd, full_response = j.full_response, finished_at = CURRENT_TIMESTAMP()
     FROM (
-      SELECT *, answer.outcome = 'success' AND missing > settings.max_missing_at_end AS stopped_early
+      SELECT *, answer.outcome = 'success' AND missing > settings.max_missing_at_end AS stopped_early,
+        answer.outcome = 'success' AND gap > settings.max_gap_seconds AS skipped_speech
       FROM (
         SELECT s.part_key, s.attempt, w.full_response, w.lines, s.end_second - s.start_second AS seconds,
           ${ref("missing_at_end")}(w.lines, r.speech, s.end_second) AS missing,
+          ${ref("longest_gap")}(
+            ARRAY(SELECT AS STRUCT second, ARRAY_LENGTH(SPLIT(text, ' ')) AS words FROM UNNEST(w.lines)),
+            r.speech, s.start_second, s.end_second) AS gap,
           ${ref("judge_answer")}(w.status, w.plain, w.full_response, s.speech_seconds, TO_JSON(settings)) AS answer,
           ${ref("answer_cost")}(w.full_response, TO_JSON(settings)) AS cost
         FROM sending s
