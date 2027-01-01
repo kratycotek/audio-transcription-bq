@@ -18,16 +18,24 @@ BEGIN
         ARRAY_AGG(language IGNORE NULLS ORDER BY part LIMIT 1)[SAFE_OFFSET(0)] AS language
       FROM ${ref("finished_parts")}
       GROUP BY recording_key, parts
+    ), times AS (
+      -- Parts sent in one query have the same times, so DISTINCT counts that wait once.
+      SELECT recording_key, SUM(TIMESTAMP_DIFF(finished_at, started_at, MILLISECOND)) / 1000 AS processing_time
+      FROM (
+        SELECT DISTINCT recording_key, started_at, finished_at FROM ${ref("attempts")}
+        WHERE forgiven IS NOT TRUE AND part_key IN (SELECT part_key FROM ${ref("finished_parts")})
+      )
+      GROUP BY recording_key
     ), files AS (
       SELECT SUBSTR(uri, LENGTH('${dataform.projectConfig.vars.source}/') + 1) AS file_name,
         IFNULL(md5_hash, CONCAT(uri, '#', generation)) AS recording_key
       FROM ${ref("incoming_files")}
     )
-    SELECT f.file_name, c.* EXCEPT (joined), REGEXP_REPLACE(joined, r'(?m)^\[[\d:]+\] ', '') AS transcript,
+    SELECT f.file_name, c.* EXCEPT (joined), w.processing_time, REGEXP_REPLACE(joined, r'(?m)^\[[\d:]+\] ', '') AS transcript,
       IF(REGEXP_CONTAINS(joined, r'(?m)^\[[\d:]+\] '), joined, NULL) AS timed_transcript,
       IFNULL(m.contact_id, REGEXP_EXTRACT(f.file_name, settings.contact_id_pattern)) AS contact_id,
       IFNULL(m.call_date, SAFE_CAST(REGEXP_EXTRACT(f.file_name, settings.call_date_pattern) AS DATE)) AS call_date
-    FROM calls c JOIN files f USING (recording_key)
+    FROM calls c JOIN files f USING (recording_key) LEFT JOIN times w USING (recording_key)
     -- The manifest has names with or without .mp4.
     LEFT JOIN (SELECT REGEXP_REPLACE(file_name, r'(?i)\.mp4$', '') AS call_name,
                  ANY_VALUE(contact_id) AS contact_id, ANY_VALUE(call_date) AS call_date
@@ -40,16 +48,20 @@ BEGIN
       OR (t.transcript != s.transcript AND (s.complete OR NOT t.complete))) THEN UPDATE SET
     contact_id = s.contact_id, call_date = s.call_date, transcript = s.transcript, timed_transcript = s.timed_transcript,
     complete = s.complete, summary = s.summary, language = s.language,
-    model_used = settings.model, parts = s.parts, recording_key = s.recording_key, finished_at = CURRENT_TIMESTAMP()
+    model_used = settings.model, parts = s.parts, recording_key = s.recording_key, finished_at = CURRENT_TIMESTAMP(),
+    processing_time = s.processing_time, outcome = IF(s.complete, 'success', 'incomplete')
   -- The manifest can be filled in or corrected later. finished_at stays, so decisions about the transcript still count.
   WHEN MATCHED AND ((s.contact_id IS NOT NULL AND s.contact_id IS DISTINCT FROM t.contact_id)
-      OR (s.call_date IS NOT NULL AND s.call_date IS DISTINCT FROM t.call_date)) THEN UPDATE SET
-    contact_id = IFNULL(s.contact_id, t.contact_id), call_date = IFNULL(s.call_date, t.call_date)
+      OR (s.call_date IS NOT NULL AND s.call_date IS DISTINCT FROM t.call_date)
+      OR (s.transcript = t.transcript AND s.processing_time IS DISTINCT FROM t.processing_time)) THEN UPDATE SET
+    contact_id = IFNULL(s.contact_id, t.contact_id), call_date = IFNULL(s.call_date, t.call_date),
+    processing_time = IF(s.transcript = t.transcript, s.processing_time, t.processing_time)
   WHEN NOT MATCHED THEN
     INSERT (file_name, contact_id, call_date, transcript, timed_transcript, complete, summary, language, model_used,
-            parts, recording_key, finished_at)
+            parts, recording_key, finished_at, processing_time, outcome)
     VALUES (s.file_name, s.contact_id, s.call_date, s.transcript, s.timed_transcript, s.complete, s.summary, s.language,
-            settings.model, s.parts, s.recording_key, CURRENT_TIMESTAMP());
+            settings.model, s.parts, s.recording_key, CURRENT_TIMESTAMP(), s.processing_time,
+            IF(s.complete, 'success', 'incomplete'));
 
   MERGE ${ref("missing_parts")} t
   USING (

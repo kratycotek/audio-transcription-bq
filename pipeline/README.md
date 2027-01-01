@@ -17,7 +17,8 @@ Docker, no Cloud Workflows. [Dataform](https://cloud.google.com/dataform) keeps 
    for each part. The rest go into the table `rejected`.
 6. **Join.** `save_results` finds the words both parts heard, joins there, and gives each speaker one number for the whole call,
    using every word both parts heard.
-   `results` has the text without times (`transcript`) and with them (`timed_transcript`).
+   `results` has the text without times (`transcript`) and with them (`timed_transcript`), the `outcome` (`success` or
+   `incomplete`) and the `processing_time`: seconds spent waiting for Gemini.
 
 ## Commands
 
