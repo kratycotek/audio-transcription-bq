@@ -81,3 +81,13 @@ def test_processing_time_counts_shared_waits_once() -> None:
         finished_parts=finished,
     )
     assert sorted(rows, key=str) == [["old.mp4", None], ["two.mp4", "111"]]
+
+
+def test_a_language_is_always_written_the_same_way() -> None:
+    written = ["en", "en-US", "english", " English ", "pl", "zh_Hans", "xx", "English, Spanish", "", None]
+    listed = ", ".join("NULL" if name is None else f"'{name}'" for name in written)
+    names = f"SELECT language_name(name) FROM UNNEST([{listed}]) AS name WITH OFFSET i ORDER BY i"
+    select = f"SELECT TO_JSON_STRING(ARRAY({names})) AS answer"
+    assert ask_tool(compiled_sql(), select) == [
+        ["English", "English", "English", "English", "Polish", "Chinese", "xx", "English, Spanish", None, None]
+    ]

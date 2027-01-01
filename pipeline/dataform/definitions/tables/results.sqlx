@@ -14,4 +14,5 @@ ALTER TABLE ${self()} ADD COLUMN IF NOT EXISTS timed_transcript STRING, ADD COLU
   ADD COLUMN IF NOT EXISTS outcome STRING
     OPTIONS (description = 'success, or incomplete if a part is missing. Files without any transcript are in rejected');
 UPDATE ${self()} SET complete = TRUE WHERE complete IS NULL;
-UPDATE ${self()} SET outcome = IF(complete, 'success', 'incomplete') WHERE outcome IS NULL
+UPDATE ${self()} SET outcome = IF(complete, 'success', 'incomplete') WHERE outcome IS NULL;
+UPDATE ${self()} SET language = ${ref("language_name")}(language) WHERE language != ${ref("language_name")}(language)

@@ -15,7 +15,7 @@ BEGIN
                        IF(text_kept, 'may be missing speech', 'is missing'), outcome), NULL),
                        ', ' ORDER BY part)), ''),
           IFNULL(STRING_AGG(IF(parts > 1, FORMAT('Part %d: %s', part, summary), summary), '\n' ORDER BY part), ''))) AS summary,
-        ARRAY_AGG(language IGNORE NULLS ORDER BY part LIMIT 1)[SAFE_OFFSET(0)] AS language
+        ${ref("language_name")}(ARRAY_AGG(language IGNORE NULLS ORDER BY part LIMIT 1)[SAFE_OFFSET(0)]) AS language
       FROM ${ref("finished_parts")}
       GROUP BY recording_key, parts
     ), times AS (
